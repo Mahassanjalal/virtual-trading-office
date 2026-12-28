@@ -1,3 +1,4 @@
+import 'reflect-metadata';
 import { describe, expect, it } from 'vitest';
 import { AgentsService } from '../agents/agents.service';
 import { OfficeService } from '../office/office.service';
