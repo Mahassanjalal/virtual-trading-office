@@ -1,7 +1,8 @@
 import { BadRequestException, Injectable, OnModuleInit } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { OrderProposal, PaperOrder } from '@vto/contracts';
-import { calculateOrderNotional, evaluatePaperOrder, PAPER_FEE_RATE } from '@vto/trading-domain';
+import { evaluatePaperOrder } from '@vto/trading-domain';
+import { simulatePaperExecution } from './paper-execution.adapter';
 import { AgentsService } from '../agents/agents.service';
 import { OfficeService } from '../office/office.service';
 import { PersistenceService } from '../persistence/persistence.service';
@@ -53,11 +54,10 @@ export class OrdersService implements OnModuleInit {
       throw new BadRequestException('Paper account does not hold enough units to sell; short selling is disabled');
     }
 
-    const spreadRate = 4 / 10000;
-    const slippageRate = 2 / 10000;
-    const fillPrice = proposal.limitPrice * (proposal.side === 'BUY' ? 1 + spreadRate / 2 + slippageRate : 1 - spreadRate / 2 - slippageRate);
+    const execution = simulatePaperExecution(proposal);
+    const fillPrice = execution.fillPrice;
     const executionProposal = { ...proposal, limitPrice: fillPrice };
-    const notional = calculateOrderNotional(proposal.quantity, fillPrice);
+    const notional = execution.notionalUsd;
     const snapshot = this.office.getPortfolio();
     const dailyLossUsd = Math.max(0, snapshot.startingCash - snapshot.equity);
     const risk = evaluatePaperOrder(executionProposal, {
@@ -72,7 +72,7 @@ export class OrdersService implements OnModuleInit {
     }
 
     if (this.tradingRepository.isEnabled()) {
-      const fee = risk.approved ? Math.round(notional * PAPER_FEE_RATE * 100) / 100 : 0;
+      const fee = risk.approved ? execution.feeUsd : 0;
       const result = await this.tradingRepository.submitPaperOrder({
         proposal, risk, fillPrice, notionalUsd: notional, feeUsd: fee, agent,
       });
@@ -97,7 +97,7 @@ export class OrdersService implements OnModuleInit {
       void this.persist().catch(error => console.error('VTO order persistence failed', error));
       return rejected;
     }
-    const fee = Math.round(notional * PAPER_FEE_RATE * 100) / 100;
+    const fee = execution.feeUsd;
     this.office.recordFill(proposal.symbol, proposal.agentId, proposal.side, proposal.quantity, fillPrice, fee);
     const filled: PaperOrder = { id: randomUUID(), proposal, status: 'FILLED', mode: 'PAPER', notionalUsd: notional, feesUsd: fee, fillPrice, risk, createdAt: new Date().toISOString() };
     this.orders.unshift(filled); this.idempotency.set(proposal.idempotencyKey, filled);
