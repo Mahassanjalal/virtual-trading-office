@@ -104,31 +104,53 @@ export class ResearchService {
 
     const evidence = generated.draft.evidenceIndices.map(index => (input.evidenceUrls ?? [])[index]);
     const proposalId = randomUUID();
-    const created = await this.persistence.transaction(async client => {
-      const result = await client.query<ProposalDbRow>(
-        `INSERT INTO vto_strategy_proposals(proposal_id,account_id,created_by,strategy_name,symbol,timeframe,
-          parameters,thesis,evidence,risk_assessment,status,deployment_mode)
-         VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9::jsonb,$10::jsonb,'PROPOSED','PAPER')
-         RETURNING proposal_id,strategy_name,symbol,timeframe,parameters,thesis,evidence,risk_assessment,status,
-          created_by,reviewed_by,reviewed_at,created_at,updated_at`,
-        [proposalId,user.accountId,user.userId,generated.draft.strategyName,input.symbol,input.timeframe,
-          JSON.stringify(generated.draft.parameters),generated.draft.thesis,JSON.stringify(evidence),
-          JSON.stringify(generated.draft.riskAssessment)],
-      );
-      await client.query(
-        `INSERT INTO vto_ai_research_runs(run_id,account_id,requested_by,proposal_id,provider,model,prompt_version,
-          status,input_tokens,output_tokens,estimated_cost_usd)
-         VALUES($1,$2,$3,$4,$5,$6,$7,'SUCCEEDED',$8,$9,$10)`,
-        [runId,user.accountId,user.userId,proposalId,generated.provider,generated.model,generated.promptVersion,
-          generated.inputTokens,generated.outputTokens,generated.estimatedCostUsd],
-      );
-      await audit(client,user,'RESEARCH_PROPOSAL_CREATED_AI','STRATEGY_PROPOSAL',proposalId,{
-        runId,model:generated.model,evidenceCount:evidence.length,
-        inputTokens:generated.inputTokens,outputTokens:generated.outputTokens,
-        estimatedCostUsd:generated.estimatedCostUsd,
+    let created: StrategyProposal;
+    try {
+        created = await this.persistence.transaction(async client => {
+        const result = await client.query<ProposalDbRow>(
+          `INSERT INTO vto_strategy_proposals(proposal_id,account_id,created_by,strategy_name,symbol,timeframe,
+            parameters,thesis,evidence,risk_assessment,status,deployment_mode)
+           VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9::jsonb,$10::jsonb,'PROPOSED','PAPER')
+           RETURNING proposal_id,strategy_name,symbol,timeframe,parameters,thesis,evidence,risk_assessment,status,
+            created_by,reviewed_by,reviewed_at,created_at,updated_at`,
+          [proposalId,user.accountId,user.userId,generated.draft.strategyName,input.symbol,input.timeframe,
+            JSON.stringify(generated.draft.parameters),generated.draft.thesis,JSON.stringify(evidence),
+            JSON.stringify(generated.draft.riskAssessment)],
+        );
+        await client.query(
+          `INSERT INTO vto_ai_research_runs(run_id,account_id,requested_by,proposal_id,provider,model,prompt_version,
+            status,input_tokens,output_tokens,estimated_cost_usd)
+           VALUES($1,$2,$3,$4,$5,$6,$7,'SUCCEEDED',$8,$9,$10)`,
+          [runId,user.accountId,user.userId,proposalId,generated.provider,generated.model,generated.promptVersion,
+            generated.inputTokens,generated.outputTokens,generated.estimatedCostUsd],
+        );
+        await audit(client,user,'RESEARCH_PROPOSAL_CREATED_AI','STRATEGY_PROPOSAL',proposalId,{
+          runId,model:generated.model,evidenceCount:evidence.length,
+          inputTokens:generated.inputTokens,outputTokens:generated.outputTokens,
+          estimatedCostUsd:generated.estimatedCostUsd,
+        });
+        return mapProposal(result.rows[0]);
       });
-      return mapProposal(result.rows[0]);
-    });
+    } catch (error) {
+      try {
+        await this.persistence.transaction(async client => {
+          await client.query(
+            `INSERT INTO vto_ai_research_runs(run_id,account_id,requested_by,provider,model,prompt_version,status,
+              input_tokens,output_tokens,estimated_cost_usd,error_code)
+             VALUES($1,$2,$3,$4,$5,$6,'FAILED',$7,$8,$9,'PERSISTENCE_FAILED')`,
+            [runId,user.accountId,user.userId,generated.provider,generated.model,generated.promptVersion,
+              generated.inputTokens,generated.outputTokens,generated.estimatedCostUsd],
+          );
+          await audit(client,user,'RESEARCH_GENERATION_PERSISTENCE_FAILED','AI_RESEARCH_RUN',runId,{
+            model:generated.model,inputTokens:generated.inputTokens,outputTokens:generated.outputTokens,
+            estimatedCostUsd:generated.estimatedCostUsd,
+          });
+        });
+      } catch (auditError) {
+        console.error('VTO failed to persist AI research usage after proposal transaction failure', auditError);
+      }
+      throw error;
+    }
     return {
       ...created,
       generation: {
