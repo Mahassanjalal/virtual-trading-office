@@ -191,6 +191,16 @@ export class AuthService implements OnModuleInit {
       );
       const member = selected.rows[0];
       if (!member || !member.is_active) throw new ConflictException('An active user with this email must already exist in another paper account.');
+      const existingMembership = await client.query<{ role: VtoRole }>(
+        'SELECT role FROM vto_account_memberships WHERE account_id=$1 AND user_id=$2 FOR UPDATE',
+        [actor.accountId,member.user_id],
+      );
+      if (existingMembership.rows[0]?.role === 'OWNER') {
+        throw new ForbiddenException('The account owner membership cannot be changed.');
+      }
+      if (actor.role === 'ADMIN' && existingMembership.rows[0]?.role === 'ADMIN') {
+        throw new ForbiddenException('Only an owner can change an administrator membership.');
+      }
       await client.query(
         `INSERT INTO vto_account_memberships(account_id,user_id,role)
          VALUES($1,$2,$3)
