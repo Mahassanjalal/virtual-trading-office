@@ -2,7 +2,7 @@ import { Body, Controller, Get, Param, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { Roles } from '../auth/roles.decorator';
-import { CreateStrategyProposalDto } from './research.dto';
+import { CreateStrategyProposalDto, ReviewStrategyProposalDto } from './research.dto';
 import { ResearchService } from './research.service';
 
 @Controller('research/proposals')
@@ -21,7 +21,7 @@ export class ResearchController {
 
   @Roles('OWNER','ADMIN')
   @Post(':id/approve')
-  approve(@Req() request: Request,@Param('id') id: string,@Body() body: {comment?:string}) {
+  approve(@Req() request: Request,@Param('id') id: string,@Body() body: ReviewStrategyProposalDto) {
     return this.research.review(this.user(request),id,'APPROVE',body?.comment);
   }
 
