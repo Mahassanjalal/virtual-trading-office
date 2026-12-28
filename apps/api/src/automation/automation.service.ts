@@ -26,7 +26,7 @@ export class AutomationService implements OnModuleDestroy {
   }
   async start(accountId='default-paper'):Promise<AutomationStatus>{
     if(this.running){if(this.activeAccountId!==accountId)throw new Error('A paper automation runner is already active for another account.');return this.status(accountId);}
-    if(this.office.isKillSwitchActive(accountId))throw new Error('Deactivate the global paper kill switch before starting the strategy runner.');
+    if(this.office.isKillSwitchActive(accountId))throw new Error('Deactivate the account paper kill switch before starting the strategy runner.');
     if(!this.market.isFresh())throw new Error('Market data is not fresh. Wait for a healthy market feed before starting paper automation.');
     if(this.persistence.isEnabled()){
       const release=await this.persistence.acquireAdvisoryLock(`vto-paper-automation-runner:${accountId}`);
