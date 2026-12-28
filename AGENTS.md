@@ -30,8 +30,8 @@ Read `docs/PROJECT_PLAN.md`, `docs/ARCHITECTURE.md`, `docs/TRADING_SAFETY.md`, r
 4. Add/update tests, validation, docs, and observability.
 5. Run format, lint, typecheck, tests, and build where possible. Never claim checks passed unless run.
 6. Review security, performance, accessibility, mobile behavior, and accidental live-order paths.
-7. Commit focused changes on feature branches; never force-push or rewrite history.
-8. Update roadmap status accurately.
+7. Commit focused changes on feature branches; group related multi-file work into feature-wise commits rather than one commit per file. Never force-push or rewrite history.\n8. GitHub Actions CI is temporarily removed at the owner's request; do not recreate it until explicitly requested.
+9. Update roadmap status accurately.
 
 ## Performance defaults
 Avoid rerendering the entire 3D scene per market tick; batch/throttle UI updates and isolate canvas state. Use WebSocket backpressure/reconnect/stale-state handling. Debounce search, paginate history, lazy-load assets, use WebP, fix N+1 queries, index query paths, and bound queues. Optimize repeated scene geometry/materials, cap pixel ratio, provide reduced-motion and 2D fallback.
