@@ -66,7 +66,7 @@ export class TradingRepository {
       if (!balance.rowCount) throw new Error('Default paper account is not initialized. Apply database migrations first.');
 
       const existing = await client.query<OrderRow>(
-        `SELECT order_id, agent_id, symbol, side, quantity::text, limit_price::text,
+        `SELECT order_id, agent_id, idempotency_key, symbol, side, quantity::text, limit_price::text,
           fill_price::text, fees_usd::text, status, risk_decision, created_at,
           (quantity * COALESCE(fill_price, limit_price))::text AS notional_usd
          FROM vto_orders WHERE account_id = $1 AND idempotency_key = $2`,
@@ -180,7 +180,7 @@ export class TradingRepository {
       }
 
       const result = await client.query<OrderRow>(
-        `SELECT order_id, agent_id, symbol, side, quantity::text, limit_price::text,
+        `SELECT order_id, agent_id, idempotency_key, symbol, side, quantity::text, limit_price::text,
           fill_price::text, fees_usd::text, status, risk_decision, created_at,
           (quantity * COALESCE(fill_price, limit_price))::text AS notional_usd
          FROM vto_orders WHERE order_id=$1`,
