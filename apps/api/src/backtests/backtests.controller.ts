@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Post } from '@nestjs/common';
-import { RunBacktestDto } from './backtest.dto';
+import { RunBacktestDto, RunWalkForwardDto } from './backtest.dto';
 import { BacktestsService } from './backtests.service';
 
 @Controller('backtests')

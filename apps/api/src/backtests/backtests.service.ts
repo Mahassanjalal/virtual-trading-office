@@ -1,8 +1,8 @@
 import { BadRequestException, Injectable, OnModuleInit } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { runBacktest, type BacktestCandle, type BacktestOptions } from '@vto/trading-domain';
+import { runBacktest, runWalkForward, type BacktestCandle, type BacktestOptions, type WalkForwardOptions } from '@vto/trading-domain';
 import { PersistenceService } from '../persistence/persistence.service';
-import type { RunBacktestDto } from './backtest.dto';
+import type { RunBacktestDto, RunWalkForwardDto } from './backtest.dto';
 
 export interface BacktestRunResponse extends ReturnType<typeof runBacktest> { runId: string; createdAt: string; }
 
@@ -30,7 +30,7 @@ export class BacktestsService implements OnModuleInit {
     return this.runs.slice(0, 50);
   }
 
-  async run(input: RunBacktestDto): Promise<BacktestRunResponse> {
+  async runWalkForward(input: RunWalkForwardDto) {\n    let result: ReturnType<typeof runWalkForward>;\n    try {\n      result = runWalkForward(input.strategy, input.candles as BacktestCandle[], input.options as WalkForwardOptions | undefined);\n    } catch (error) {\n      throw new BadRequestException(error instanceof Error ? error.message : 'Invalid walk-forward input.');\n    }\n    const run: SavedWalkForwardRun = {\n      id: randomUUID(),\n      strategy: input.strategy,\n      candleCount: input.candles.length,\n      options: input.options ?? {},\n      result,\n      createdAt: new Date().toISOString(),\n    };\n    const history = (await this.persistence.load<SavedWalkForwardRun[]>('backtests.walk-forward.history')) ?? [];\n    await this.persistence.save('backtests.walk-forward.history', [run, ...history].slice(0, 50));\n    return { ...result, runId: run.id, createdAt: run.createdAt };\n  }\n\n  async run(input: RunBacktestDto): Promise<BacktestRunResponse> {
     let result: ReturnType<typeof runBacktest>;
     try {
       result = runBacktest(input.strategy, input.candles as BacktestCandle[], input.options as BacktestOptions | undefined);
@@ -52,4 +52,14 @@ export class BacktestsService implements OnModuleInit {
     this.runs = next;
     return { ...result, runId: run.id, createdAt: run.createdAt };
   }
+}
+
+
+export interface SavedWalkForwardRun {
+  id: string;
+  strategy: string;
+  candleCount: number;
+  options: WalkForwardOptions;
+  result: ReturnType<typeof runWalkForward>;
+  createdAt: string;
 }

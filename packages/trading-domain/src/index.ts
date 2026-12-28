@@ -81,5 +81,3 @@ export function evaluateStrategy(strategy: string, prices: number[]): StrategySi
 }
 
 export * from './backtest';
-
-export * from './walk-forward';
