@@ -13,7 +13,14 @@ export class AuthController {
 
   @Public()
   @Post('login')
-  login(@Body() body: LoginDto) { return this.auth.login(body.email, body.password); }
+  login(@Body() body: LoginDto) { return this.auth.login(body.email, body.password, body.accountId); }
+
+  @Roles('OWNER')
+  @Post('accounts')
+  createAccount(@Req() request: Request) {
+    const user=(request as Request & {user:AuthenticatedUser}).user;
+    return this.auth.createAccount(user);
+  }
 
   @Roles('OWNER','ADMIN')
   @Post('users')
