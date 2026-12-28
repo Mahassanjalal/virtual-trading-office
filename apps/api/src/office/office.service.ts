@@ -57,6 +57,7 @@ export class OfficeService implements OnModuleInit {
 
     if (this.persistence.isEnabled()) {
       const normalized = await this.persistence.transaction(async client => {
+        await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
         const balances = await client.query<{
           account_id: string; starting_cash_usd: string; cash_usd: string; fees_usd: string;
           realized_pnl_usd: string; orders_today: number; kill_switch_active: boolean;
@@ -107,6 +108,7 @@ export class OfficeService implements OnModuleInit {
   async refreshAccount(accountId = 'default-paper'): Promise<void> {
     if (!this.persistence.isEnabled()) return;
     const normalized = await this.persistence.transaction(async client => {
+      await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
       const balance = await client.query<{
         starting_cash_usd: string; cash_usd: string; fees_usd: string; realized_pnl_usd: string;
         orders_today: number; kill_switch_active: boolean;
