@@ -34,7 +34,7 @@ export class TradingRepository {
 
   isEnabled(): boolean { return this.persistence.isEnabled(); }
 
-  async reconcileOrderState(accountId = accountId): Promise<void> {
+  async reconcileOrderState(accountId = 'default-paper'): Promise<void> {
     if (!this.isEnabled()) return;
     await this.persistence.transaction(async client => {
       // Rebuild aggregate order fill state from the immutable fill ledger on startup.
