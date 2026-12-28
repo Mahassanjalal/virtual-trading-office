@@ -32,7 +32,16 @@ describe('AuthService', () => {
   });
 
   it('does not accept empty credentials', async () => {
-    const persistence = { isEnabled: () => true, transaction: vi.fn(async () => ({ rows: [] })) } as unknown as PersistenceService;
+    const query = vi.fn(async (sql: string) => ({
+      rows: sql.includes('SELECT failed_attempts')
+        ? [{ failed_attempts: 0, window_started_at: new Date(), locked_until: null }]
+        : [],
+    }));
+    const persistence = {
+      isEnabled: () => true,
+      transaction: async (work: (client: PoolClient) => Promise<unknown>) =>
+        work({ query } as unknown as PoolClient),
+    } as unknown as PersistenceService;
     const service = new AuthService(persistence);
     await expect(service.login('', '')).rejects.toThrow(/Invalid email or password/);
   });

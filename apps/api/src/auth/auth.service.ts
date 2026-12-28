@@ -1,5 +1,5 @@
 import {
-  ConflictException, ForbiddenException, Injectable, OnModuleInit, ServiceUnavailableException, UnauthorizedException,
+  ConflictException, ForbiddenException, Injectable, OnModuleInit, ServiceUnavailableException, TooManyRequestsException, UnauthorizedException,
 } from '@nestjs/common';
 import { createHash, randomBytes, randomUUID, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
@@ -62,9 +62,51 @@ export class AuthService implements OnModuleInit {
     return actual.length === expected.length && timingSafeEqual(actual, expected);
   }
 
+  private async assertLoginNotLocked(identifierHash: string): Promise<void> {
+    const locked = await this.persistence.transaction(async client => {
+      await client.query(
+        `INSERT INTO vto_auth_login_attempts(identifier_hash,failed_attempts,window_started_at)
+         VALUES($1,0,NOW()) ON CONFLICT(identifier_hash) DO NOTHING`,
+        [identifierHash],
+      );
+      const result = await client.query<{
+        failed_attempts: number; window_started_at: Date | string; locked_until: Date | string | null;
+      }>(
+        'SELECT failed_attempts,window_started_at,locked_until FROM vto_auth_login_attempts WHERE identifier_hash=$1 FOR UPDATE',
+        [identifierHash],
+      );
+      const state = result.rows[0];
+      if (!state) return false;
+      if (state.locked_until && new Date(state.locked_until).getTime() > Date.now()) return true;
+      if (Date.now() - new Date(state.window_started_at).getTime() >= 15 * 60 * 1000) {
+        await client.query(
+          `UPDATE vto_auth_login_attempts SET failed_attempts=0,window_started_at=NOW(),
+           locked_until=NULL,updated_at=NOW() WHERE identifier_hash=$1`, [identifierHash],
+        );
+      }
+      return false;
+    });
+    if (locked) throw new TooManyRequestsException('Too many failed login attempts. Try again in 15 minutes.');
+  }
+
+  private async recordFailedLogin(identifierHash: string): Promise<void> {
+    await this.persistence.transaction(client => client.query(
+      `UPDATE vto_auth_login_attempts SET
+         failed_attempts=CASE WHEN window_started_at < NOW()-INTERVAL '15 minutes' THEN 1 ELSE failed_attempts+1 END,
+         window_started_at=CASE WHEN window_started_at < NOW()-INTERVAL '15 minutes' THEN NOW() ELSE window_started_at END,
+         locked_until=CASE
+           WHEN (CASE WHEN window_started_at < NOW()-INTERVAL '15 minutes' THEN 1 ELSE failed_attempts+1 END) >= 10
+           THEN NOW()+INTERVAL '15 minutes' ELSE NULL END,
+         updated_at=NOW()
+       WHERE identifier_hash=$1`, [identifierHash],
+    ));
+  }
+
   async login(emailInput: string, password: string): Promise<{ accessToken: string; tokenType: 'Bearer'; expiresAt: string; user: AuthenticatedUser }> {
     this.ensureDatabase();
     const email = emailInput.trim().toLowerCase();
+    const identifierHash = createHash('sha256').update(email).digest('hex');
+    await this.assertLoginNotLocked(identifierHash);
     const rows = await this.persistence.transaction(async client => {
       const result = await client.query<UserRow>(
         `SELECT u.user_id,u.account_id,u.email,u.password_hash,m.role,u.is_active
@@ -76,7 +118,11 @@ export class AuthService implements OnModuleInit {
       return result.rows;
     });
     const user = rows[0];
-    if (!user || !user.is_active || !(await this.verifyPassword(password, user.password_hash))) {
+    const passwordValid = await this.verifyPassword(
+      password, user?.password_hash ?? `scrypt:${'00'.repeat(16)}:${'00'.repeat(64)}`,
+    );
+    if (!user || !user.is_active || !passwordValid) {
+      await this.recordFailedLogin(identifierHash);
       throw new UnauthorizedException('Invalid email or password.');
     }
     const accessToken = randomBytes(32).toString('base64url');
@@ -89,6 +135,10 @@ export class AuthService implements OnModuleInit {
       );
       await client.query('UPDATE vto_users SET last_login_at=NOW(),updated_at=NOW() WHERE user_id=$1',[user.user_id]);
       await client.query('DELETE FROM vto_sessions WHERE expires_at < NOW() OR revoked_at < NOW() - INTERVAL \'30 days\'');
+      await client.query(
+        `UPDATE vto_auth_login_attempts SET failed_attempts=0,window_started_at=NOW(),
+         locked_until=NULL,updated_at=NOW() WHERE identifier_hash=$1`, [identifierHash],
+      );
       await client.query(
         `INSERT INTO vto_audit_logs(audit_id,account_id,actor_user_id,action,resource_type,resource_id,details)
          VALUES($1,$2,$3,'AUTH_LOGIN','SESSION',$4,'{}'::jsonb)`,
