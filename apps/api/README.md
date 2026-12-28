@@ -1,6 +1,6 @@
 # Virtual Trading Office API
 
-NestJS API. Current implementation is paper-only, in-memory, and uses an explicitly synthetic random-walk market feed. All state resets on API restart.
+NestJS API. Paper-only, in-memory, and uses an explicitly synthetic random-walk market feed. All state resets on API restart.
 
 ## Run locally
 ```bash

@@ -21,9 +21,9 @@
 - [x] In-memory portfolio ledger, positions, average entry, fee tracking and event journal.
 - [x] DTO validation, CORS dev setup, API/domain unit test coverage for risk and paper order flow.
 - [x] API docs and GitHub Actions workspace CI workflow.
-- [ ] PostgreSQL/Prisma persistence and migrations (current state resets on API restart).
+- [ ] PostgreSQL persistence and migrations (current state resets on API restart).
 - [ ] Authentication/authorization before remote deployment.
-- [ ] WebSocket feed and frontend API integration.
+- [x] Frontend API integration for quotes, portfolio, events, agent controls, and runner status.\n- [ ] WebSocket feed.
 
 ## Milestone 3 — Paper trading vertical slice
 - [ ] Realistic fill simulation, spread/slippage, partial fills and order states.
@@ -50,4 +50,4 @@
 - [ ] Low hard limits, allowlists, alerts, emergency stop and audit.
 
 ## Current status
-Foundation, docs, initial 3D UI, shared contracts, NestJS API scaffold, in-memory paper ledger, deterministic risk checks, and order/agent endpoints are committed. No market-data provider, autonomous strategy runner, persistent database, or real-money execution is implemented. All paper fills are simulated at the proposal limit price and are not evidence of trading profitability.
+Foundation, docs, 3D UI, shared contracts, NestJS API, synthetic market data, deterministic strategy runner, in-memory paper ledger, risk checks, and agent/order/automation endpoints are implemented on the feature branch. Real market data, PostgreSQL persistence, authentication, AI strategy research, backtesting, broker/exchange execution, and live trading remain unimplemented. This is an automated synthetic-paper prototype, not yet a production-ready platform; simulated performance is not evidence of profitability.
