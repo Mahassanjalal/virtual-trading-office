@@ -30,7 +30,7 @@ describe('AutomationService account metrics',()=>{
     expect(service.status('paper-metrics-b').running).toBe(false);
     expect(service.operationalMetrics().find(item=>item.accountId==='paper-metrics-a')?.running).toBe(true);
     service.stop('paper-metrics-a');
-    expect(service.operationalMetrics().running).toBe(false);
+    expect(service.operationalMetrics().find(item=>item.accountId==='paper-metrics-a')?.running).toBe(false);
   });
 
   it('runs two paper accounts concurrently with independent status and counters',async()=>{
