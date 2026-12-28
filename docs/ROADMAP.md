@@ -33,7 +33,7 @@
 - [x] GTC pending orders, partial/filled/cancelled/rejected states, transactional fill accounting and deterministic partial-liquidity matcher.
 - [x] Database order lifecycle reconciliation across all paper accounts.
 - [ ] Order-book depth/size impact, queue priority, latency simulation and stronger partial-fill/cancel race failure injection.
-- [ ] Multi-account concurrent automation loops within a single API process.
+- [x] Multiple concurrent account automation loops within one API process, each with its own runner state, timer and PostgreSQL advisory lease.
 
 ## Milestone 5 — Backtesting and data
 - [x] Historical candle backtest engine and manual OHLC import.
@@ -55,11 +55,12 @@
 ## Milestone 7 — Operational readiness
 - [x] Readiness endpoint, Prometheus-format process/application metrics and PostgreSQL LISTEN/NOTIFY market fan-out.
 - [x] Per-account distributed automation advisory leases and operator-started/restart-stopped runner lifecycle.
-- [ ] Structured logging, distributed tracing, alert routing, SLO dashboards and account-level runner metrics.
+- [x] Account-labeled Prometheus automation and kill-switch metrics for concurrent runners.
+- [ ] Structured logging, distributed tracing, alert routing and SLO dashboards.
 - [ ] Private account-event WebSocket delivery if private streaming is introduced; current socket feed is public market data only.
 
 ## Execution boundary
 The application remains a paper-trading simulation. No broker adapter, broker credentials, real-money order route or live execution service is implemented. `LIVE_TRADING_ENABLED=false` is mandatory. Simulated results are not evidence of profitability or future performance.
 
 ## Current status
-The account-isolation/provisioning and AI research-generation changes are on draft PR #3. The latest CI run passed build, typecheck, lint and PostgreSQL 16-backed tests, including the AI provider, governance and account-isolation suites. No PR is merged by this work.
+The multi-account paper trading, AI research generation and concurrent account-runner changes are on draft PR #3. Latest CI run #211 passed build, typecheck, lint and PostgreSQL 16-backed tests. No PR is merged by this work.
