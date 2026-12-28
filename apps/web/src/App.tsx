@@ -101,7 +101,7 @@ export default function App(){
   <MarketChart />
   <BacktestPanel />
   <section className="workspace"><div className="scene-panel">
-   <div className="scene-heading"><div><strong>AI Trading Floor</strong><span>Click a trader to inspect · Drag to orbit · Scroll to zoom</span></div><div className="scene-actions"><button title="Sound is muted"><VolumeX size={15}/></button><button onClick={()=>void togglePause()} className={paused?'resume':'stop'}>{paused?<Play size={15}/>:<Pause size={15}/>} {paused?'Resume paper':'Global stop'}</button></div></div>
+   <div className="scene-heading"><div><strong>AI Trading Floor</strong><span>Click a trader to inspect · Drag to orbit · Scroll to zoom</span></div><div className="scene-actions"><button title="Sound is muted"><VolumeX size={15}/></button><button onClick={()=>void togglePause()} className={paused?'resume':'stop'}>{paused?<Play size={15}/>:<Pause size={15}/>} {paused?'Resume paper':'Account stop'}</button></div></div>
    <div className="scene-canvas"><Canvas shadows camera={{position:[11,10,13],fov:40}} dpr={[1,1.5]}><OfficeScene traders={traders} selected={selected} onSelect={setSelected}/></Canvas><div className="scene-watermark">3D OFFICE · {apiOnline?'API AGENTS':'SIMULATED AGENTS'}</div></div>
    <div className="floor-legend"><span><i className="green"/> Active</span><span><i className="yellow"/> Watching</span><span><i className="red"/> Paused / stopped</span><span><Gauge size={13}/> {apiOnline?'API event journal':'Synthetic event feed'}</span></div>
   </div><aside className="side-panel">
