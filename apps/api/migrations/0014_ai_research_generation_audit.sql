@@ -8,11 +8,12 @@ CREATE TABLE IF NOT EXISTS vto_ai_research_runs (
   provider TEXT NOT NULL CHECK (provider = 'openai-compatible'),
   model TEXT NOT NULL,
   prompt_version TEXT NOT NULL,
-  status TEXT NOT NULL CHECK (status IN ('SUCCEEDED','FAILED')),
+  status TEXT NOT NULL CHECK (status IN ('IN_PROGRESS','SUCCEEDED','FAILED')),
   input_tokens INTEGER NOT NULL DEFAULT 0 CHECK (input_tokens >= 0),
   output_tokens INTEGER NOT NULL DEFAULT 0 CHECK (output_tokens >= 0),
   estimated_cost_usd NUMERIC(18,8),
   error_code TEXT,
+  finished_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS vto_ai_research_runs_account_created_idx
