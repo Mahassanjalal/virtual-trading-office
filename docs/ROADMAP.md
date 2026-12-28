@@ -20,7 +20,8 @@
 - [x] Account-row locking and database-enforced account/idempotency uniqueness.
 - [x] Portfolio hydration from normalized account balances and positions after restart.
 - [x] Legacy JSONB balance/position/order backfill migration.
-- [ ] Replace remaining agent/event/kill-switch JSONB snapshots with normalized repositories.
+- [x] Durable account-level global kill switch checked under the order transaction lock.
+- [ ] Replace remaining agent/event JSONB snapshots with normalized repositories.
 - [ ] Multi-account persistence and account-scoped concurrency tests.
 - [ ] Authentication, sessions, account isolation and RBAC before remote deployment.
 
@@ -47,4 +48,4 @@
 - [ ] No live order route until the above gates are reviewed and explicitly approved.
 
 ## Current status
-This branch now has a normalized PostgreSQL transaction path for paper order/fill/ledger/position/balance writes when PostgreSQL is configured, with a single seeded paper account and a legacy-state backfill. Agent registry, events and kill-switch state still use snapshots. All orders remain immediate paper fills. Authentication/RBAC, partial fills, walk-forward evaluation, AI proposal governance, broker sandbox and separately gated live execution remain outstanding. Tests/build/typecheck/lint have not yet been run in this environment, so the branch is not validated or production-ready.
+This branch now has a normalized PostgreSQL transaction path for paper order/fill/ledger/position/balance writes when PostgreSQL is configured, with a single seeded paper account and a legacy-state backfill. Agent registry and events still use snapshots; the kill switch is persisted in the normalized account row and mirrored in the legacy snapshot. All orders remain immediate paper fills. Authentication/RBAC, partial fills, walk-forward evaluation, AI proposal governance, broker sandbox and separately gated live execution remain outstanding. Tests/build/typecheck/lint have not yet been run in this environment, so the branch is not validated or production-ready.
