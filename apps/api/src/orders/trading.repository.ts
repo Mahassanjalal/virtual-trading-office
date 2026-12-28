@@ -7,7 +7,8 @@ const ACCOUNT_ID = 'default-paper';
 interface OrderRow {
   order_id: string; agent_id: string | null; idempotency_key: string; symbol: string; side: 'BUY' | 'SELL';
   quantity: string; limit_price: string; fill_price: string | null; fees_usd: string;
-  status: 'FILLED' | 'REJECTED'; risk_decision: RiskDecision; created_at: Date | string;
+  status: 'PENDING' | 'PARTIALLY_FILLED' | 'FILLED' | 'CANCELLED' | 'REJECTED'; risk_decision: RiskDecision; created_at: Date | string;
+  filled_quantity?: string; average_fill_price?: string | null;
   notional_usd?: string;
 }
 function mapOrder(row: OrderRow): PaperOrder {
@@ -20,7 +21,7 @@ function mapOrder(row: OrderRow): PaperOrder {
     idempotencyKey: row.idempotency_key,
   };
   return {
-    id: row.order_id, proposal, status: row.status, mode: 'PAPER',
+    id: row.order_id, proposal, status: row.status, mode: 'PAPER', filledQuantity: Number(row.filled_quantity ?? (row.status === 'FILLED' ? quantity : 0)),
     notionalUsd: Number(row.notional_usd ?? (fillPrice === null ? quantity * Number(row.limit_price) : quantity * fillPrice)),
     feesUsd: Number(row.fees_usd), fillPrice, risk: row.risk_decision,
     createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : new Date(row.created_at).toISOString(),
@@ -194,4 +195,150 @@ export class TradingRepository {
       return { order: mapOrder(insertedOrder), committed: true };
     });
   }
+  async submitPendingOrder(input: { proposal: OrderProposal; risk: RiskDecision; agent?: TradingAgent }): Promise<PaperOrder> {
+    const { proposal, risk, agent } = input;
+    return this.persistence.transaction(async client => {
+      const balance = await client.query<{cash_usd:string;kill_switch_active:boolean;orders_today:number}>(
+        'SELECT cash_usd::text,kill_switch_active,orders_today FROM vto_account_balances WHERE account_id=$1 FOR UPDATE',
+        [ACCOUNT_ID],
+      );
+      const account = balance.rows[0];
+      if (!account) throw new Error('Default paper account is not initialized.');
+      const existing = await client.query<OrderRow>(
+        `SELECT order_id,agent_id,idempotency_key,symbol,side,quantity::text,limit_price::text,fill_price::text,
+          fees_usd::text,status,risk_decision,created_at,filled_quantity::text
+         FROM vto_orders WHERE account_id=$1 AND idempotency_key=$2`,
+        [ACCOUNT_ID,proposal.idempotencyKey],
+      );
+      if (existing.rows[0]) return mapOrder(existing.rows[0]);
+      let finalRisk = risk;
+      if (account.kill_switch_active) finalRisk = { ...risk, approved:false, reasons:[...risk.reasons,'KILL_SWITCH_ACTIVE'] };
+      const reserved = await client.query<{reserved:string}>(
+        `SELECT COALESCE(SUM((quantity-filled_quantity)*limit_price),0)::text AS reserved
+         FROM vto_orders WHERE account_id=$1 AND side='BUY' AND status IN ('PENDING','PARTIALLY_FILLED')`,
+        [ACCOUNT_ID],
+      );
+      if (proposal.side === 'BUY' && Number(reserved.rows[0].reserved) + proposal.quantity*proposal.limitPrice > Number(account.cash_usd)) {
+        finalRisk = { ...finalRisk, approved:false, reasons:[...finalRisk.reasons,'ORDER_NOTIONAL_LIMIT'] };
+      }
+      if (proposal.side === 'SELL') {
+        const owner = proposal.agentId ?? 'manual';
+        const position = await client.query<{quantity:string}>(
+          'SELECT quantity::text FROM vto_positions WHERE account_id=$1 AND owner_key=$2 AND symbol=$3 FOR UPDATE',
+          [ACCOUNT_ID,owner,proposal.symbol],
+        );
+        const pending = await client.query<{quantity:string}>(
+          `SELECT COALESCE(SUM(quantity-filled_quantity),0)::text AS quantity FROM vto_orders
+           WHERE account_id=$1 AND agent_id IS NOT DISTINCT FROM $2 AND symbol=$3 AND side='SELL'
+           AND status IN ('PENDING','PARTIALLY_FILLED')`,
+          [ACCOUNT_ID,proposal.agentId??null,proposal.symbol],
+        );
+        if (!position.rowCount || Number(position.rows[0].quantity)-Number(pending.rows[0].quantity) < proposal.quantity-1e-10) {
+          finalRisk = { ...finalRisk, approved:false, reasons:[...finalRisk.reasons,'ORDER_NOTIONAL_LIMIT'] };
+        }
+      }
+      const status = finalRisk.approved ? 'PENDING' : 'REJECTED';
+      const id = randomUUID();
+      await client.query(
+        `INSERT INTO vto_orders(order_id,account_id,agent_id,idempotency_key,symbol,side,quantity,limit_price,
+          fill_price,fees_usd,status,mode,risk_decision,filled_quantity,average_fill_price,order_type,time_in_force,updated_at)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,NULL,0,$9,'PAPER',$10,0,NULL,'LIMIT','GTC',NOW())`,
+        [id,ACCOUNT_ID,proposal.agentId??null,proposal.idempotencyKey,proposal.symbol,proposal.side,
+          proposal.quantity,proposal.limitPrice,status,JSON.stringify(finalRisk)],
+      );
+      await client.query('UPDATE vto_account_balances SET orders_today=orders_today+1,version=version+1,updated_at=NOW() WHERE account_id=$1',[ACCOUNT_ID]);
+      const result = await client.query<OrderRow>(
+        `SELECT order_id,agent_id,idempotency_key,symbol,side,quantity::text,limit_price::text,fill_price::text,
+          fees_usd::text,status,risk_decision,created_at,filled_quantity::text
+         FROM vto_orders WHERE order_id=$1`,[id]);
+      return mapOrder(result.rows[0]);
+    });
+  }
+
+  async applyPaperFill(orderId: string, quantity: number, price: number, feeUsd: number): Promise<PaperOrder> {
+    return this.persistence.transaction(async client => {
+      const balance = await client.query<{cash_usd:string;kill_switch_active:boolean}>(
+        'SELECT cash_usd::text,kill_switch_active FROM vto_account_balances WHERE account_id=$1 FOR UPDATE',[ACCOUNT_ID]);
+      if (!balance.rows[0]) throw new Error('Default paper account is not initialized.');
+      if (balance.rows[0].kill_switch_active) throw new Error('Global paper kill switch blocks pending-order fills.');
+      const found = await client.query<OrderRow>(
+        `SELECT order_id,agent_id,idempotency_key,symbol,side,quantity::text,limit_price::text,fill_price::text,
+          fees_usd::text,status,risk_decision,created_at,filled_quantity::text
+         FROM vto_orders WHERE account_id=$1 AND order_id=$2 FOR UPDATE`,[ACCOUNT_ID,orderId]);
+      const order = found.rows[0];
+      if (!order) throw new Error('Paper order not found.');
+      if (order.status !== 'PENDING' && order.status !== 'PARTIALLY_FILLED') throw new Error('Only open paper orders can receive fills.');
+      const remaining = Number(order.quantity)-Number(order.filled_quantity??0);
+      if (!(quantity>0) || quantity>remaining+1e-10) throw new Error('Fill quantity exceeds remaining order quantity.');
+      if (!(price>0) || !Number.isFinite(price)) throw new Error('Fill price must be positive.');
+      const gross = Math.round(quantity*price*100)/100;
+      if (order.side==='BUY' && gross+feeUsd>Number(balance.rows[0].cash_usd)) throw new Error('Insufficient paper cash for this fill.');
+      const owner = order.agent_id ?? 'manual';
+      const oldPosition = await client.query<{quantity:string;average_entry_price:string}>(
+        'SELECT quantity::text,average_entry_price::text FROM vto_positions WHERE account_id=$1 AND owner_key=$2 AND symbol=$3 FOR UPDATE',
+        [ACCOUNT_ID,owner,order.symbol]);
+      if (order.side==='SELL' && (!oldPosition.rowCount || Number(oldPosition.rows[0].quantity)+1e-10<quantity)) {
+        throw new Error('Insufficient paper position for this fill.');
+      }
+      if (order.side==='BUY') {
+        const oldQty=oldPosition.rowCount?Number(oldPosition.rows[0].quantity):0;
+        const oldAvg=oldPosition.rowCount?Number(oldPosition.rows[0].average_entry_price):0;
+        const nextQty=oldQty+quantity;
+        await client.query(
+          `INSERT INTO vto_positions(account_id,agent_id,owner_key,symbol,quantity,average_entry_price,updated_at)
+           VALUES($1,$2,$3,$4,$5,$6,NOW()) ON CONFLICT(account_id,owner_key,symbol) DO UPDATE SET
+           quantity=EXCLUDED.quantity,average_entry_price=EXCLUDED.average_entry_price,updated_at=NOW()`,
+          [ACCOUNT_ID,order.agent_id,owner,order.symbol,nextQty,(oldQty*oldAvg+quantity*price)/nextQty]);
+      } else {
+        const current=Number(oldPosition.rows[0].quantity),remainingPosition=current-quantity;
+        if(remainingPosition<=1e-10) await client.query(
+          'DELETE FROM vto_positions WHERE account_id=$1 AND owner_key=$2 AND symbol=$3',[ACCOUNT_ID,owner,order.symbol]);
+        else await client.query(
+          'UPDATE vto_positions SET quantity=$4,updated_at=NOW() WHERE account_id=$1 AND owner_key=$2 AND symbol=$3',
+          [ACCOUNT_ID,owner,order.symbol,remainingPosition]);
+        const realized=(price-Number(oldPosition.rows[0].average_entry_price))*quantity-feeUsd;
+        await client.query('UPDATE vto_account_balances SET realized_pnl_usd=realized_pnl_usd+$2 WHERE account_id=$1',[ACCOUNT_ID,realized]);
+      }
+      await client.query(
+        `INSERT INTO vto_order_fills(fill_id,account_id,order_id,quantity,price,fee_usd,liquidity)
+         VALUES($1,$2,$3,$4,$5,$6,'SIMULATED')`,[randomUUID(),ACCOUNT_ID,orderId,quantity,price,feeUsd]);
+      await client.query(
+        `INSERT INTO vto_ledger_entries(entry_id,account_id,order_id,agent_id,entry_type,symbol,quantity,price,cash_delta_usd)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9),($10,$2,$3,$4,'FEE',$6,0,$8,$11)`,
+        [randomUUID(),ACCOUNT_ID,orderId,order.agent_id,order.side==='BUY'?'BUY_FILL':'SELL_FILL',
+          order.symbol,quantity,price,order.side==='BUY'?-gross:gross,randomUUID(),-feeUsd]);
+      const priorQty=Number(order.filled_quantity??0), nextQty=priorQty+quantity;
+      const oldAvgFill=Number(order.average_fill_price??order.fill_price??0);
+      const avg=(priorQty*oldAvgFill+quantity*price)/nextQty;
+      const status=nextQty>=Number(order.quantity)-1e-10?'FILLED':'PARTIALLY_FILLED';
+      await client.query(
+        `UPDATE vto_orders SET filled_quantity=$3,average_fill_price=$4,fill_price=$4,
+          fees_usd=fees_usd+$5,status=$6,updated_at=NOW() WHERE account_id=$1 AND order_id=$2`,
+        [ACCOUNT_ID,orderId,nextQty,avg,feeUsd,status]);
+      await client.query(
+        `UPDATE vto_account_balances SET cash_usd=cash_usd+$2,fees_usd=fees_usd+$3,
+          version=version+1,updated_at=NOW() WHERE account_id=$1`,
+        [ACCOUNT_ID,order.side==='BUY'?-gross-feeUsd:gross-feeUsd,feeUsd]);
+      const result=await client.query<OrderRow>(
+        `SELECT order_id,agent_id,idempotency_key,symbol,side,quantity::text,limit_price::text,fill_price::text,
+          fees_usd::text,status,risk_decision,created_at,filled_quantity::text,average_fill_price::text
+         FROM vto_orders WHERE account_id=$1 AND order_id=$2`,[ACCOUNT_ID,orderId]);
+      return mapOrder(result.rows[0]);
+    });
+  }
+
+  async cancelOpenOrder(orderId: string, reason = 'Cancelled by operator'): Promise<PaperOrder> {
+    return this.persistence.transaction(async client => {
+      await client.query('SELECT account_id FROM vto_account_balances WHERE account_id=$1 FOR UPDATE',[ACCOUNT_ID]);
+      const result=await client.query<OrderRow>(
+        `UPDATE vto_orders SET status='CANCELLED',cancelled_at=NOW(),cancellation_reason=$3,updated_at=NOW()
+         WHERE account_id=$1 AND order_id=$2 AND status IN ('PENDING','PARTIALLY_FILLED')
+         RETURNING order_id,agent_id,idempotency_key,symbol,side,quantity::text,limit_price::text,fill_price::text,
+          fees_usd::text,status,risk_decision,created_at,filled_quantity::text`,
+        [ACCOUNT_ID,orderId,reason.slice(0,250)]);
+      if (!result.rowCount) throw new Error('Order not found or is no longer open.');
+      return mapOrder(result.rows[0]);
+    });
+  }
+
 }
