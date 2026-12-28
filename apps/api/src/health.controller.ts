@@ -50,7 +50,8 @@ export class HealthController {
   @Get('metrics')
   metrics(@Res() response: Response): void {
     const market = this.market.getSnapshot();
-    const automation = this.automation.status();
+    const automation = this.automation.operationalMetrics();
+    const accountLabel = automation.accountId.replace(/\\/g,'\\\\').replace(/"/g,'\\"').replace(/\n/g,'\\n');
     const memory = process.memoryUsage();
     const lines = [
       '# HELP vto_up API process health.',
@@ -73,16 +74,16 @@ export class HealthController {
       ...market.quotes.map(quote => `vto_market_ticks_total{symbol="${quote.symbol}"} ${quote.tickCount}`),
       '# HELP vto_automation_running Whether the operator-started paper runner is active.',
       '# TYPE vto_automation_running gauge',
-      `vto_automation_running ${automation.running ? 1 : 0}`,
+      `vto_automation_running{account_id="${accountLabel}"} ${automation.running ? 1 : 0}`,
       '# HELP vto_automation_cycles_total Completed paper strategy cycles.',
       '# TYPE vto_automation_cycles_total counter',
-      `vto_automation_cycles_total ${automation.cycles}`,
+      `vto_automation_cycles_total{account_id="${accountLabel}"} ${automation.cycles}`,
       '# HELP vto_automation_orders_submitted_total Simulated paper orders submitted.',
       '# TYPE vto_automation_orders_submitted_total counter',
-      `vto_automation_orders_submitted_total ${automation.ordersSubmitted}`,
-      '# HELP vto_kill_switch_active Global paper kill switch state.',
+      `vto_automation_orders_submitted_total{account_id="${accountLabel}"} ${automation.ordersSubmitted}`,
+      '# HELP vto_kill_switch_active Active account paper kill switch state.',
       '# TYPE vto_kill_switch_active gauge',
-      `vto_kill_switch_active ${this.office.isKillSwitchActive() ? 1 : 0}`,
+      `vto_kill_switch_active{account_id="${accountLabel}"} ${this.office.isKillSwitchActive(automation.accountId) ? 1 : 0}`,
       '# HELP process_uptime_seconds Process uptime in seconds.',
       '# TYPE process_uptime_seconds gauge',
       `process_uptime_seconds ${Math.floor(process.uptime())}`,
