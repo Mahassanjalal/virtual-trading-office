@@ -27,7 +27,7 @@ WHERE balance.account_id = 'default-paper'
 INSERT INTO vto_positions(account_id, agent_id, owner_key, symbol, quantity, average_entry_price, updated_at)
 SELECT 'default-paper',
        CASE WHEN split_part(position_item->>0, '::', 1) = 'manual' THEN NULL
-            ELSE split_part(position_item->>0, '::', 1) END,
+            ELSE position_agent.agent_id END,
        split_part(position_item->>0, '::', 1),
        split_part(position_item->>0, '::', 2),
        (position_item->>1)::numeric,
@@ -40,6 +40,7 @@ SELECT 'default-paper',
        NOW()
 FROM vto_state state_row
 CROSS JOIN LATERAL jsonb_array_elements(COALESCE(state_row.payload->'positions','[]'::jsonb)) position_item
+LEFT JOIN vto_agents position_agent ON position_agent.agent_id = split_part(position_item->>0, '::', 1)
 WHERE state_row.state_key = 'office.ledger'
   AND (position_item->>1)::numeric > 0
 ON CONFLICT(account_id, owner_key, symbol) DO NOTHING;
@@ -71,9 +72,9 @@ SELECT (order_item->>'id')::uuid,
 FROM vto_state state_row
 CROSS JOIN LATERAL jsonb_array_elements(state_row.payload) order_item
 CROSS JOIN LATERAL (SELECT order_item->'proposal' AS proposal) proposal_row
-LEFT JOIN vto_agents agent_row ON agent_row.agent_id = proposal_row.proposal_row.proposal->>'agentId'
+LEFT JOIN vto_agents agent_row ON agent_row.agent_id = proposal_row.proposal->>'agentId'
 WHERE state_row.state_key = 'orders.history'
-  AND proposal_row.proposal_row.proposal->>'idempotencyKey' IS NOT NULL
+  AND proposal_row.proposal->>'idempotencyKey' IS NOT NULL
 ON CONFLICT(order_id) DO NOTHING;
 
 INSERT INTO vto_order_fills(fill_id, account_id, order_id, quantity, price, fee_usd, liquidity, filled_at)
