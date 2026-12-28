@@ -152,7 +152,7 @@ function validateScalarRecord(value: unknown): Record<string, number | string | 
   const output: Record<string, number | string | boolean> = {};
   for (const [key, item] of Object.entries(value)) {
     if (!/^[a-zA-Z0-9_.-]{1,64}$/.test(key) || ['__proto__','constructor','prototype'].includes(key)
-      || !(typeof item === 'string' || typeof item === 'boolean' || (typeof item === 'number' && Number.isFinite(item)))) {
+      || !(typeof item === 'string' && item.length <= 500 || typeof item === 'boolean' || (typeof item === 'number' && Number.isFinite(item)))) {
       throw new ResearchProviderError('INVALID_MODEL_SCHEMA', 'Research model parameters contain unsupported values.');
     }
     output[key] = item;
