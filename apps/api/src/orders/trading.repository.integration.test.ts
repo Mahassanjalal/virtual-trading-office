@@ -140,7 +140,7 @@ describe.skipIf(!enabled)('PostgreSQL account isolation and concurrency', () => 
     };
     const risk = { approved: true, reasons: [], checkedAt: new Date().toISOString() };
     const submitted = await trading().submitPendingOrder({ accountId, proposal, risk });
-    const orderId = submitted.order.id;
+    const orderId = submitted.id;
 
     await Promise.allSettled([
       trading().applyPaperFill(orderId,0.005,9900,0,accountId),
