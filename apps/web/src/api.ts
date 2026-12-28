@@ -12,7 +12,7 @@ export interface ApiAutomationStatus{running:boolean;mode:'PAPER';marketSource:A
 export interface ApiHealth{status:'ok'|'degraded';mode:'PAPER';liveTradingEnabled:false;killSwitchActive:boolean;uptimeSeconds:number;storage:'IN_MEMORY'|'POSTGRES';}
 const TOKEN_KEY='vto_access_token';
 function readToken():string|null{try{return typeof sessionStorage==='undefined'?null:sessionStorage.getItem(TOKEN_KEY);}catch{return null;}}
-function writeToken(token:string|null):void{try{if(typeof sessionStorage!=='undefined'){if(token)sessionStorage.setItem(TOKEN_KEY,token);else writeToken(null);}}catch{/* storage may be disabled; token remains unavailable on reload */}}
+function writeToken(token:string|null):void{try{if(typeof sessionStorage!=='undefined'){if(token)sessionStorage.setItem(TOKEN_KEY,token);else sessionStorage.removeItem(TOKEN_KEY);}}catch{/* storage may be disabled; token remains unavailable on reload */}}
 function authHeaders(extra:Record<string,string>={}):Record<string,string>{const token=readToken();return {...extra,...(token?{Authorization:'Bearer '+token}:{})};}
 async function get<T>(path:string):Promise<T>{const r=await fetch(API_BASE+path,{headers:authHeaders({Accept:'application/json'})});if(!r.ok)throw new Error('VTO API '+r.status+' '+r.statusText);return r.json() as Promise<T>;}
 async function post<T>(path:string):Promise<T>{const r=await fetch(API_BASE+path,{method:'POST',headers:authHeaders()});if(!r.ok)throw new Error('VTO API '+r.status+' '+r.statusText);return r.json() as Promise<T>;}
