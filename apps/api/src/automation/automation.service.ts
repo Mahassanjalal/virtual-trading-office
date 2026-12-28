@@ -16,6 +16,13 @@ export class AutomationService implements OnModuleDestroy {
   private releaseRunnerLock?: () => Promise<void>;
   constructor(private readonly agents:AgentsService,private readonly market:MarketDataService,private readonly orders:OrdersService,private readonly office:OfficeService,private readonly persistence:PersistenceService){}
   onModuleDestroy():void{this.stop(this.activeAccountId);}
+  operationalMetrics() {
+    return {
+      running:this.running,accountId:this.activeAccountId,cycles:this.cycles,
+      signals:this.signals,ordersSubmitted:this.ordersSubmitted,
+      lastCycleAt:this.lastCycleAt,lastError:this.lastError,
+    };
+  }
   status(accountId='default-paper'):AutomationStatus{
     const belongsToAccount=this.activeAccountId===accountId;
     const running=belongsToAccount&&this.running;
