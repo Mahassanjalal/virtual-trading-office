@@ -8,7 +8,7 @@ interface OrderRow {
   order_id: string; agent_id: string | null; idempotency_key: string; symbol: string; side: 'BUY' | 'SELL';
   quantity: string; limit_price: string; fill_price: string | null; fees_usd: string;
   status: 'PENDING' | 'PARTIALLY_FILLED' | 'FILLED' | 'CANCELLED' | 'REJECTED'; risk_decision: RiskDecision; created_at: Date | string;
-  filled_quantity?: string; average_fill_price?: string | null;
+  filled_quantity?: string; average_fill_price?: string | null; order_type?: 'MARKET'|'LIMIT'; time_in_force?: 'IOC'|'GTC'|'FOK';
   notional_usd?: string;
 }
 function mapOrder(row: OrderRow): PaperOrder {
@@ -19,6 +19,8 @@ function mapOrder(row: OrderRow): PaperOrder {
     symbol: row.symbol, side: row.side, quantity,
     limitPrice: Number(row.limit_price),
     idempotencyKey: row.idempotency_key,
+    orderType: row.order_type,
+    timeInForce: row.time_in_force,
   };
   return {
     id: row.order_id, proposal, status: row.status, mode: 'PAPER', filledQuantity: Number(row.filled_quantity ?? (row.status === 'FILLED' ? quantity : 0)),
@@ -39,7 +41,7 @@ export class TradingRepository {
     const rows = await this.persistence.transaction(async client => {
       const result = await client.query<OrderRow>(
         `SELECT order_id, agent_id, idempotency_key, symbol, side, quantity::text, limit_price::text,
-          fill_price::text, fees_usd::text, status, risk_decision, created_at,
+          fill_price::text, fees_usd::text, status, risk_decision, created_at,filled_quantity::text,average_fill_price::text,order_type,time_in_force,
           (quantity * COALESCE(fill_price, limit_price))::text AS notional_usd
          FROM vto_orders WHERE account_id = $1 ORDER BY created_at DESC LIMIT $2`,
         [ACCOUNT_ID, Math.max(1, Math.min(limit, 2000))],
@@ -69,7 +71,7 @@ export class TradingRepository {
 
       const existing = await client.query<OrderRow>(
         `SELECT order_id, agent_id, idempotency_key, symbol, side, quantity::text, limit_price::text,
-          fill_price::text, fees_usd::text, status, risk_decision, created_at,
+          fill_price::text, fees_usd::text, status, risk_decision, created_at,filled_quantity::text,average_fill_price::text,order_type,time_in_force,
           (quantity * COALESCE(fill_price, limit_price))::text AS notional_usd
          FROM vto_orders WHERE account_id = $1 AND idempotency_key = $2`,
         [ACCOUNT_ID, proposal.idempotencyKey],
@@ -237,6 +239,10 @@ export class TradingRepository {
           finalRisk = { ...finalRisk, approved:false, reasons:[...finalRisk.reasons,'ORDER_NOTIONAL_LIMIT'] };
         }
       }
+      if (agent) await client.query(
+        `INSERT INTO vto_agents(agent_id,account_id,name,symbol,strategy,status,risk_budget_usd)
+         VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(agent_id) DO NOTHING`,
+        [agent.id,ACCOUNT_ID,agent.name,agent.symbol,agent.strategy,agent.status,agent.riskBudgetUsd]);
       const status = finalRisk.approved ? 'PENDING' : 'REJECTED';
       const id = randomUUID();
       await client.query(

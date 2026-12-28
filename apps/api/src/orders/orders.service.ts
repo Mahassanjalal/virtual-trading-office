@@ -137,7 +137,8 @@ export class OrdersService implements OnModuleInit {
     }
     const index = this.orders.findIndex(item => item.id === orderId);
     if (index >= 0) this.orders[index] = updated; else this.orders.unshift(updated);
-    this.office.recordCommittedFill(updated.proposal.symbol, updated.proposal.agentId, updated.proposal.side, quantity, execution.fillPrice, execution.feeUsd);
+    this.idempotency.set(updated.proposal.idempotencyKey, updated);
+    this.office.recordCommittedFill(updated.proposal.symbol, updated.proposal.agentId, updated.proposal.side, quantity, execution.fillPrice, execution.feeUsd, false);
     this.office.addEvent('PAPER_PARTIAL_FILL', `${updated.proposal.side} ${quantity} ${updated.proposal.symbol} simulated at ${execution.fillPrice}; order state ${updated.status}.`, updated.proposal.agentId);
     return updated;
   }
@@ -149,6 +150,7 @@ export class OrdersService implements OnModuleInit {
     catch (error) { throw new BadRequestException(error instanceof Error ? error.message : 'Order cancellation failed.'); }
     const index = this.orders.findIndex(item => item.id === orderId);
     if (index >= 0) this.orders[index] = updated; else this.orders.unshift(updated);
+    this.idempotency.set(updated.proposal.idempotencyKey, updated);
     this.office.addEvent('PAPER_ORDER_CANCELLED', `Paper order ${orderId} cancelled.`, updated.proposal.agentId);
     return updated;
   }

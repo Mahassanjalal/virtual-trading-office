@@ -119,7 +119,7 @@ export class OfficeService implements OnModuleInit {
   }
   heldManualQuantity(symbol: string): number { return this.positions.get(`manual::${symbol}`) ?? 0; }
   averageEntryPriceFor(symbol: string, agentId?: string): number { return this.averageEntry.get(`${agentId ?? 'manual'}::${symbol}`) ?? 0; }
-  private applyFillToMemory(symbol: string, agentId: string | undefined, side: 'BUY' | 'SELL', quantity: number, price: number, fee: number): void {
+  private applyFillToMemory(symbol: string, agentId: string | undefined, side: 'BUY' | 'SELL', quantity: number, price: number, fee: number, countOrder = true): void {
     const key = `${agentId ?? 'manual'}::${symbol}`; const current = this.positions.get(key) ?? 0;
     if (side === 'BUY') {
       const nextQty = current + quantity; const oldCost = current * (this.averageEntry.get(key) ?? price);
@@ -130,14 +130,14 @@ export class OfficeService implements OnModuleInit {
       if (remaining <= 1e-9) { this.positions.delete(key); this.averageEntry.delete(key); } else this.positions.set(key, remaining);
       this.cash += quantity * price - fee;
     }
-    this.fees += fee; this.ordersToday += 1;
+    this.fees += fee; if (countOrder) this.ordersToday += 1;
   }
   recordFill(symbol: string, agentId: string | undefined, side: 'BUY' | 'SELL', quantity: number, price: number, fee: number): void {
     this.applyFillToMemory(symbol, agentId, side, quantity, price, fee);
     void this.persistLedger().catch(error => console.error('VTO ledger persistence failed', error));
   }
-  recordCommittedFill(symbol: string, agentId: string | undefined, side: 'BUY' | 'SELL', quantity: number, price: number, fee: number): void {
-    this.applyFillToMemory(symbol, agentId, side, quantity, price, fee);
+  recordCommittedFill(symbol: string, agentId: string | undefined, side: 'BUY' | 'SELL', quantity: number, price: number, fee: number, countOrder = true): void {
+    this.applyFillToMemory(symbol, agentId, side, quantity, price, fee, countOrder);
   }
   getUptimeSeconds(): number { return Math.floor((Date.now() - this.startedAt) / 1000); }
 }
