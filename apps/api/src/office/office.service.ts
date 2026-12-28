@@ -53,7 +53,7 @@ export class OfficeService implements OnModuleInit {
 
   async onModuleInit(): Promise<void> {
     const legacy = await this.persistence.load<OfficeLedgerState>('office.ledger');
-    if (legacy) this.accountStates.set('default-paper', legacy);
+    if (legacy) this.accountStates.set('default-paper', { ...legacy, startingCash: legacy.startingCash ?? PAPER_STARTING_CASH_USD });
 
     if (this.persistence.isEnabled()) {
       const normalized = await this.persistence.transaction(async client => {
@@ -110,7 +110,7 @@ export class OfficeService implements OnModuleInit {
   }
 
   private persistLedger(accountId: string): Promise<void> {
-    return this.persistence.save(`office.ledger.${accountId}`, this.ledgerSnapshot(accountId));
+    return this.persistence.save(accountId === 'default-paper' ? 'office.ledger' : `office.ledger.${accountId}`, this.ledgerSnapshot(accountId));
   }
 
   private persistEvents(accountId: string): void {
