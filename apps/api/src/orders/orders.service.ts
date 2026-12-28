@@ -10,8 +10,10 @@ import { TradingRepository } from './trading.repository';
 
 @Injectable()
 export class OrdersService implements OnModuleInit {
-  private readonly orders: PaperOrder[] = [];
-  private readonly idempotency = new Map<string, PaperOrder>();
+  private readonly accountOrders = new Map<string, PaperOrder[]>();
+  private readonly accountIdempotency = new Map<string, Map<string, PaperOrder>>();
+  private ordersFor(accountId: string): PaperOrder[] { let value=this.accountOrders.get(accountId); if(!value){value=[];this.accountOrders.set(accountId,value);} return value; }
+  private idempotencyFor(accountId: string): Map<string,PaperOrder> { let value=this.accountIdempotency.get(accountId); if(!value){value=new Map();this.accountIdempotency.set(accountId,value);} return value; }
   constructor(
     private readonly agents: AgentsService,
     private readonly office: OfficeService,
@@ -19,40 +21,31 @@ export class OrdersService implements OnModuleInit {
     private readonly tradingRepository: TradingRepository,
   ) {}
 
-  private assertSupportedAccount(accountId: string): void {
-    if (accountId !== 'default-paper') throw new BadRequestException('This account is not enabled for trading operations. Account-scoped portfolio and automation state is not yet available.');
-  }
-
   async onModuleInit(): Promise<void> {
     if (this.tradingRepository.isEnabled()) await this.tradingRepository.reconcileOrderState('default-paper');
-    const saved = this.tradingRepository.isEnabled()
-      ? await this.tradingRepository.listOrders(2000, 'default-paper')
-      : await this.persistence.load<PaperOrder[]>('orders.history') ?? [];
-    this.orders.push(...saved.slice(0, 2000));
-    this.orders.forEach(order => this.idempotency.set(order.proposal.idempotencyKey, order));
+    await this.refresh('default-paper');
+    if (!this.tradingRepository.isEnabled()) {
+      const saved = await this.persistence.load<PaperOrder[]>('orders.history') ?? [];
+      this.ordersFor('default-paper').push(...saved.slice(0,2000));
+      for (const order of this.ordersFor('default-paper')) this.idempotencyFor('default-paper').set(order.proposal.idempotencyKey,order);
+    }
   }
-
-  async refresh(accountId = 'default-paper'): Promise<void> {
-    this.assertSupportedAccount(accountId);
+  async refresh(accountId='default-paper'): Promise<void> {
     if (!this.tradingRepository.isEnabled()) return;
-    const latest = await this.tradingRepository.listOrders(2000, accountId);
-    this.orders.splice(0,this.orders.length,...latest);
-    this.idempotency.clear();
-    this.orders.forEach(order => this.idempotency.set(order.proposal.idempotencyKey,order));
+    const latest=await this.tradingRepository.listOrders(2000,accountId);
+    const orders=this.ordersFor(accountId); orders.splice(0,orders.length,...latest);
+    const keys=this.idempotencyFor(accountId); keys.clear(); orders.forEach(order=>keys.set(order.proposal.idempotencyKey,order));
   }
-
-  private persist(): Promise<void> {
-    return this.persistence.save('orders.history', this.orders.slice(0, 2000));
+  private persist(accountId='default-paper'): Promise<void> {
+    const key=accountId==='default-paper'?'orders.history':`orders.history.${accountId}`;
+    return this.persistence.save(key,this.ordersFor(accountId).slice(0,2000));
   }
-  list(accountId = 'default-paper'): PaperOrder[] { this.assertSupportedAccount(accountId); return this.orders.slice(0, 100); }
-  listForAgent(agentId: string, accountId = 'default-paper'): PaperOrder[] {
-    this.assertSupportedAccount(accountId);
-    return this.orders.filter(order => order.proposal.agentId === agentId).slice(0, 2000);
-  }
+  list(accountId='default-paper'): PaperOrder[] { return this.ordersFor(accountId).slice(0,100); }
+  listForAgent(agentId:string,accountId='default-paper'): PaperOrder[] { return this.ordersFor(accountId).filter(order=>order.proposal.agentId===agentId).slice(0,2000); }
 
   async submit(proposal: OrderProposal, accountId = 'default-paper'): Promise<PaperOrder> {
-    this.assertSupportedAccount(accountId);
-    const prior = this.idempotency.get(proposal.idempotencyKey);
+    const orders=this.ordersFor(accountId); const idempotency=this.idempotencyFor(accountId);
+    const prior = idempotency.get(proposal.idempotencyKey);
     if (prior) return prior;
 
     let agentRiskBudgetUsd = 500;
@@ -93,8 +86,8 @@ export class OrdersService implements OnModuleInit {
       }
       if (!this.tradingRepository.isEnabled()) throw new BadRequestException('Resting paper orders require PostgreSQL persistence.');
       const result = await this.tradingRepository.submitPendingOrder({ accountId, proposal, risk, agent });
-      this.orders.unshift(result);
-      this.idempotency.set(proposal.idempotencyKey, result);
+      orders.unshift(result);
+      idempotency.set(proposal.idempotencyKey, result);
       if (result.status === 'PENDING') this.office.recordCommittedPendingOrder(accountId);
       this.office.addEvent(result.status === 'PENDING' ? 'PAPER_ORDER_PENDING' : 'ORDER_REJECTED',
         result.status === 'PENDING' ? `Resting ${proposal.side} limit order queued for paper execution at ${proposal.limitPrice}.` : `Resting paper order rejected: ${result.risk.reasons.join(', ')}`,
@@ -116,30 +109,29 @@ export class OrdersService implements OnModuleInit {
           this.office.addEvent('ORDER_REJECTED', `Paper order rejected: ${order.risk.reasons.join(', ')}`, proposal.agentId, accountId);
         }
       }
-      this.orders.unshift(order);
-      this.idempotency.set(proposal.idempotencyKey, order);
+      orders.unshift(order);
+      idempotency.set(proposal.idempotencyKey, order);
       return order;
     }
 
     if (!risk.approved) {
       const rejected: PaperOrder = { id: randomUUID(), proposal, status: 'REJECTED', mode: 'PAPER', notionalUsd: notional, feesUsd: 0, fillPrice: null, risk, createdAt: new Date().toISOString() };
-      this.orders.unshift(rejected); this.idempotency.set(proposal.idempotencyKey, rejected);
+      orders.unshift(rejected); idempotency.set(proposal.idempotencyKey, rejected);
       this.office.addEvent('ORDER_REJECTED', `Paper order rejected: ${risk.reasons.join(', ')}`, proposal.agentId, accountId);
-      void this.persist().catch(error => console.error('VTO order persistence failed', error));
+      void this.persist(accountId).catch(error => console.error('VTO order persistence failed', error));
       return rejected;
     }
     const fee = execution.feeUsd;
     this.office.recordFill(proposal.symbol, proposal.agentId, proposal.side, proposal.quantity, fillPrice, fee, accountId);
     const filled: PaperOrder = { id: randomUUID(), proposal, status: 'FILLED', mode: 'PAPER', notionalUsd: notional, feesUsd: fee, fillPrice, risk, createdAt: new Date().toISOString() };
-    this.orders.unshift(filled); this.idempotency.set(proposal.idempotencyKey, filled);
+    orders.unshift(filled); idempotency.set(proposal.idempotencyKey, filled);
     this.office.addEvent('PAPER_FILL', `${proposal.side} ${proposal.quantity} ${proposal.symbol} filled in simulation at ${fillPrice.toFixed(2)} (reference ${proposal.limitPrice.toFixed(2)}). Fee ${fee} USD.`, proposal.agentId, accountId);
-    void this.persist().catch(error => console.error('VTO order persistence failed', error));
+    void this.persist(accountId).catch(error => console.error('VTO order persistence failed', error));
     return filled;
   }
   async applyFill(orderId: string, quantity: number, referencePrice: number, accountId = 'default-paper'): Promise<PaperOrder> {
-    this.assertSupportedAccount(accountId);
     if (!this.tradingRepository.isEnabled()) throw new BadRequestException('Resting paper orders require PostgreSQL.');
-    const order = this.orders.find(item => item.id === orderId) ?? (await this.tradingRepository.listOrders(2000, accountId)).find(item => item.id === orderId);
+    const order = this.ordersFor(accountId).find(item => item.id === orderId) ?? (await this.tradingRepository.listOrders(2000, accountId)).find(item => item.id === orderId);
     if (!order) throw new BadRequestException('Paper order not found.');
     if (order.status !== 'PENDING' && order.status !== 'PARTIALLY_FILLED') throw new BadRequestException('Only open paper orders can receive fills.');
     if (order.proposal.side === 'BUY' && referencePrice > order.proposal.limitPrice) throw new BadRequestException('Buy limit cannot fill above its limit price.');
@@ -153,32 +145,32 @@ export class OrdersService implements OnModuleInit {
     } catch (error) {
       throw new BadRequestException(error instanceof Error ? error.message : 'Paper fill failed.');
     }
-    const index = this.orders.findIndex(item => item.id === orderId);
-    if (index >= 0) this.orders[index] = updated; else this.orders.unshift(updated);
-    this.idempotency.set(updated.proposal.idempotencyKey, updated);
+    const orders=this.ordersFor(accountId);
+    const index = orders.findIndex(item => item.id === orderId);
+    if (index >= 0) orders[index] = updated; else orders.unshift(updated);
+    this.idempotencyFor(accountId).set(updated.proposal.idempotencyKey, updated);
     this.office.recordCommittedFill(updated.proposal.symbol, updated.proposal.agentId, updated.proposal.side, quantity, execution.fillPrice, execution.feeUsd, false, accountId);
     this.office.addEvent('PAPER_PARTIAL_FILL', `${updated.proposal.side} ${quantity} ${updated.proposal.symbol} simulated at ${execution.fillPrice}; order state ${updated.status}.`, updated.proposal.agentId, accountId);
     return updated;
   }
 
   async cancel(orderId: string, reason?: string, accountId = 'default-paper'): Promise<PaperOrder> {
-    this.assertSupportedAccount(accountId);
     if (!this.tradingRepository.isEnabled()) throw new BadRequestException('Order cancellation requires PostgreSQL.');
     let updated: PaperOrder;
     try { updated = await this.tradingRepository.cancelOpenOrder(orderId, reason, accountId); }
     catch (error) { throw new BadRequestException(error instanceof Error ? error.message : 'Order cancellation failed.'); }
-    const index = this.orders.findIndex(item => item.id === orderId);
-    if (index >= 0) this.orders[index] = updated; else this.orders.unshift(updated);
-    this.idempotency.set(updated.proposal.idempotencyKey, updated);
+    const orders=this.ordersFor(accountId);
+    const index = orders.findIndex(item => item.id === orderId);
+    if (index >= 0) orders[index] = updated; else orders.unshift(updated);
+    this.idempotencyFor(accountId).set(updated.proposal.idempotencyKey, updated);
     this.office.addEvent('PAPER_ORDER_CANCELLED', `Paper order ${orderId} cancelled.`, updated.proposal.agentId, accountId);
     return updated;
   }
 
   async matchOpenOrders(getMarketPrice: (symbol: string) => number, accountId = 'default-paper'): Promise<number> {
-    this.assertSupportedAccount(accountId);
     if (!this.tradingRepository.isEnabled()) return 0;
     let fills = 0;
-    const openOrders = this.orders.filter(order => order.status === 'PENDING' || order.status === 'PARTIALLY_FILLED');
+    const openOrders = this.ordersFor(accountId).filter(order => order.status === 'PENDING' || order.status === 'PARTIALLY_FILLED');
     for (const order of openOrders) {
       const marketPrice = getMarketPrice(order.proposal.symbol);
       const crossed = order.proposal.side === 'BUY'
