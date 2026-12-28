@@ -330,7 +330,7 @@ export class TradingRepository {
       const balance = await client.query<{cash_usd:string;kill_switch_active:boolean}>(
         'SELECT cash_usd::text,kill_switch_active FROM vto_account_balances WHERE account_id=$1 FOR UPDATE',[accountId]);
       if (!balance.rows[0]) throw new Error('Default paper account is not initialized.');
-      if (balance.rows[0].kill_switch_active) throw new Error('Global paper kill switch blocks pending-order fills.');
+      if (balance.rows[0].kill_switch_active) throw new Error('Account paper kill switch blocks pending-order fills.');
       const found = await client.query<OrderRow>(
         `SELECT order_id,agent_id,idempotency_key,symbol,side,quantity::text,limit_price::text,fill_price::text,
           fees_usd::text,status,risk_decision,created_at,filled_quantity::text
