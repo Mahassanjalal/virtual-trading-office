@@ -1,5 +1,5 @@
 import {
-  ConflictException, ForbiddenException, Injectable, OnModuleInit, ServiceUnavailableException, TooManyRequestsException, UnauthorizedException,
+  ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, OnModuleInit, ServiceUnavailableException, UnauthorizedException,
 } from '@nestjs/common';
 import { createHash, randomBytes, randomUUID, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
@@ -86,7 +86,7 @@ export class AuthService implements OnModuleInit {
       }
       return false;
     });
-    if (locked) throw new TooManyRequestsException('Too many failed login attempts. Try again in 15 minutes.');
+    if (locked) throw new HttpException('Too many failed login attempts. Try again in 15 minutes.', HttpStatus.TOO_MANY_REQUESTS);
   }
 
   private async recordFailedLogin(identifierHash: string): Promise<void> {
