@@ -13,6 +13,7 @@ export interface StoredCandleBatch {
 
 const SYMBOLS = ['BTC/USD', 'ETH/USD', 'SOL/USD'];
 const TIMEFRAMES = ['1m', '5m', '15m', '1h', '4h', '1d'];
+const TIMEFRAME_MS: Record<string, number> = { '1m':60_000, '5m':300_000, '15m':900_000, '1h':3_600_000, '4h':14_400_000, '1d':86_400_000 };
 
 @Injectable()
 export class HistoricalCandlesService implements OnModuleInit, OnModuleDestroy {
@@ -112,8 +113,8 @@ export class HistoricalCandlesService implements OnModuleInit, OnModuleDestroy {
     return this.store(input.symbol, input.timeframe, incoming, 'MANUAL');
   }
 
-  async ingestFromProvider(symbol: string, timeframe: string, limit = 500): Promise<StoredCandleBatch> {
-    const incoming = await this.binance.fetchCandles(symbol, timeframe, limit);
+  async ingestFromProvider(symbol: string, timeframe: string, limit = 500, startTime?: number): Promise<StoredCandleBatch> {
+    const incoming = await this.binance.fetchCandles(symbol, timeframe, limit, startTime);
     const batch = await this.store(symbol, timeframe, incoming, 'BINANCE');
     await this.recordProviderSuccess();
     return batch;
@@ -133,7 +134,13 @@ export class HistoricalCandlesService implements OnModuleInit, OnModuleDestroy {
     });
     try {
       for (const timeframe of due) {
-        const results = await Promise.allSettled(SYMBOLS.map(symbol => this.ingestFromProvider(symbol, timeframe, 3)));
+        const results = await Promise.allSettled(SYMBOLS.map(async symbol => {
+          const last = this.batches.get(this.key(symbol,timeframe))?.candles.at(-1);
+          const interval = TIMEFRAME_MS[timeframe];
+          const nextStart = last ? Date.parse(last.timestamp)+interval : undefined;
+          const gapDetected = nextStart !== undefined && Date.now()-nextStart > interval*2;
+          return this.ingestFromProvider(symbol,timeframe,gapDetected?1000:3,gapDetected?nextStart:undefined);
+        }));
         const failure = results.find(result => result.status === 'rejected');
         if (failure?.status === 'rejected') await this.recordProviderFailure(failure.reason);
       }

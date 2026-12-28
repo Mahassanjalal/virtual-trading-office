@@ -23,13 +23,35 @@ export class BinanceProviderError extends Error {
 export class BinanceMarketDataProvider implements MarketDataProvider {
   readonly source = 'BINANCE' as const;
   private readonly baseUrl = process.env.BINANCE_REST_URL ?? 'https://api.binance.com';
+  private readonly fallbackUrl = process.env.BINANCE_FALLBACK_REST_URL ?? 'https://data-api.binance.vision';
+
+  private async requestJson(url: URL): Promise<unknown> {
+    const bases = [this.baseUrl, this.fallbackUrl].filter((value, index, all) => all.indexOf(value) === index);
+    let lastError: unknown;
+    for (const base of bases) {
+      const target = new URL(url.pathname + url.search, base);
+      try {
+        const response = await fetch(target, { signal: AbortSignal.timeout(10000), headers: { Accept: 'application/json' } });
+        if (!response.ok) {
+          const retryable = response.status === 429 || response.status >= 500;
+          const error = new BinanceProviderError(`Binance market-data request failed: HTTP ${response.status}`, retryable);
+          lastError = error;
+          if (retryable) continue;
+          throw error;
+        }
+        return await response.json();
+      } catch (error) {
+        lastError = error;
+        if (error instanceof BinanceProviderError && !error.retryable) throw error;
+      }
+    }
+    throw lastError instanceof Error ? lastError : new BinanceProviderError('All configured public market-data endpoints failed.', true);
+  }
 
   async fetchQuotes(): Promise<ProviderQuote[]> {
     const url = new URL('/api/v3/ticker/24hr', this.baseUrl);
     url.searchParams.set('symbols', JSON.stringify(Object.values(SYMBOLS)));
-    const response = await fetch(url, { signal: AbortSignal.timeout(5000), headers: { Accept: 'application/json' } });
-    if (!response.ok) throw new BinanceProviderError(`Binance market-data request failed: HTTP ${response.status}`, response.status === 429 || response.status >= 500);
-    const payload: unknown = await response.json();
+    const payload = await this.requestJson(url);
     if (!Array.isArray(payload)) throw new BinanceProviderError('Binance returned an invalid ticker response.', false);
     const rows = new Map<string, Record<string, unknown>>();
     for (const item of payload) if (item && typeof item === 'object' && 'symbol' in item) rows.set(String(item.symbol), item as Record<string, unknown>);
@@ -43,7 +65,7 @@ export class BinanceMarketDataProvider implements MarketDataProvider {
     });
   }
 
-  async fetchCandles(symbol: string, timeframe: string, limit = 500): Promise<ProviderCandle[]> {
+  async fetchCandles(symbol: string, timeframe: string, limit = 500, startTime?: number): Promise<ProviderCandle[]> {
     const providerSymbol = SYMBOLS[symbol];
     if (!providerSymbol) throw new Error(`Unsupported market symbol: ${symbol}`);
     if (!(INTERVALS as readonly string[]).includes(timeframe)) throw new Error(`Unsupported candle timeframe: ${timeframe}`);
@@ -52,9 +74,8 @@ export class BinanceMarketDataProvider implements MarketDataProvider {
     url.searchParams.set('symbol', providerSymbol);
     url.searchParams.set('interval', timeframe);
     url.searchParams.set('limit', String(safeLimit));
-    const response = await fetch(url, { signal: AbortSignal.timeout(10000), headers: { Accept: 'application/json' } });
-    if (!response.ok) throw new BinanceProviderError(`Binance historical candles request failed: HTTP ${response.status}`, response.status === 429 || response.status >= 500);
-    const payload: unknown = await response.json();
+    if (startTime !== undefined) url.searchParams.set('startTime', String(Math.max(0, Math.trunc(startTime))));
+    const payload = await this.requestJson(url);
     if (!Array.isArray(payload)) throw new BinanceProviderError('Binance returned an invalid kline response.', false);
     return payload.map((row, index) => {
       if (!Array.isArray(row) || row.length < 6) throw new BinanceProviderError(`Binance returned a malformed candle at index ${index}.`, false);
