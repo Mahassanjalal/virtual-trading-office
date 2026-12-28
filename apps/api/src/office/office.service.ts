@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { OfficeEvent, PortfolioPosition, PortfolioSnapshot } from '@vto/contracts';
 import { PAPER_DAILY_LOSS_LIMIT_USD, PAPER_STARTING_CASH_USD } from '@vto/trading-domain';
 import { PersistenceService } from '../persistence/persistence.service';
+import { EventsRepository } from './events.repository';
 
 interface OfficeLedgerState {
   killSwitchActive: boolean; cash: number; fees: number; realizedPnl: number; ordersToday: number;
@@ -21,7 +22,7 @@ export class OfficeService implements OnModuleInit {
   private readonly averageEntry = new Map<string, number>();
   private readonly markPrices = new Map<string, number>();
   private readonly startedAt = Date.now();
-  constructor(private readonly persistence: PersistenceService) {}
+  constructor(private readonly persistence: PersistenceService, private readonly eventRepository: EventsRepository) {}
   async onModuleInit(): Promise<void> {
     const ledger = await this.persistence.load<OfficeLedgerState>('office.ledger');
     if (ledger) {
@@ -56,15 +57,21 @@ export class OfficeService implements OnModuleInit {
         }
       }
     }
-    const savedEvents = await this.persistence.load<OfficeEvent[]>('office.events');
-    if (savedEvents) this.events.push(...savedEvents.slice(0, 250));
+    if (this.eventRepository.isEnabled()) {
+      this.events.push(...await this.eventRepository.list('default-paper',250));
+    } else {
+      const savedEvents = await this.persistence.load<OfficeEvent[]>('office.events');
+      if (savedEvents) this.events.push(...savedEvents.slice(0, 250));
+    }
   }
   private ledgerSnapshot(): OfficeLedgerState {
     return { killSwitchActive: this.killSwitchActive, cash: this.cash, fees: this.fees, realizedPnl: this.realizedPnl,
       ordersToday: this.ordersToday, positions: [...this.positions.entries()], averageEntry: [...this.averageEntry.entries()] };
   }
   private persistLedger(): Promise<void> { return this.persistence.save('office.ledger', this.ledgerSnapshot()); }
-  private persistEvents(): void { void this.persistence.save('office.events', this.events).catch(error => console.error('VTO event persistence failed', error)); }
+  private persistEvents(): void {
+    if (!this.eventRepository.isEnabled()) void this.persistence.save('office.events', this.events).catch(error => console.error('VTO event persistence failed', error));
+  }
   isKillSwitchActive(): boolean { return this.killSwitchActive; }
   async activateKillSwitch(): Promise<void> {
     if (this.persistence.isEnabled()) {
@@ -92,9 +99,13 @@ export class OfficeService implements OnModuleInit {
     this.events.unshift(event);
     if (this.events.length > 250) this.events.length = 250;
     this.persistEvents();
+    if (this.eventRepository.isEnabled()) void this.eventRepository.append('default-paper',event).catch(error => console.error('VTO normalized event append failed',error));
     return event;
   }
-  listEvents(): OfficeEvent[] { return this.events.slice(0, 100); }
+  async listEvents(accountId = 'default-paper'): Promise<OfficeEvent[]> {
+    if (this.eventRepository.isEnabled()) return this.eventRepository.list(accountId,100);
+    return accountId === 'default-paper' ? this.events.slice(0,100) : [];
+  }
   updateMarkPrice(symbol: string, price: number): void { if (Number.isFinite(price) && price > 0) this.markPrices.set(symbol, price); }
   getPositions(): PortfolioPosition[] {
     return [...this.positions.entries()].filter(([, quantity]) => quantity !== 0).map(([key, quantity]) => {
