@@ -111,7 +111,7 @@ export class OrdersService implements OnModuleInit {
       if (result.committed) {
         if (order.status === 'FILLED' && order.fillPrice !== null) {
           this.office.recordCommittedFill(proposal.symbol, proposal.agentId, proposal.side, proposal.quantity, order.fillPrice, order.feesUsd, true, accountId);
-          this.office.addEvent('PAPER_FILL', `${proposal.side} ${proposal.quantity} ${proposal.symbol} filled in simulation at ${order.fillPrice.toFixed(2)} (reference ${proposal.limitPrice.toFixed(2)}). Fee ${order.feesUsd} USD.`, proposal.agentId);
+          this.office.addEvent('PAPER_FILL', `${proposal.side} ${proposal.quantity} ${proposal.symbol} filled in simulation at ${order.fillPrice.toFixed(2)} (reference ${proposal.limitPrice.toFixed(2)}). Fee ${order.feesUsd} USD.`, proposal.agentId, accountId);
         } else {
           this.office.addEvent('ORDER_REJECTED', `Paper order rejected: ${order.risk.reasons.join(', ')}`, proposal.agentId, accountId);
         }
