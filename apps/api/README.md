@@ -78,6 +78,5 @@ The provider call has a 30-second timeout, rejects redirects, caps response size
 ## Safety and limitations
 - Paper order execution only. No broker adapter, broker credentials, live order route or live execution flag is enabled; `LIVE_TRADING_ENABLED=false` is mandatory.
 - GTC orders use a deterministic partial-liquidity approximation (up to 25% of remaining quantity per automation cycle), not an exchange order book.
-- A single API process runs one account's automation loop at a time. Separate accounts use distinct PostgreSQL advisory locks and can run on separate API instances.
 - Scheduled OHLC ingestion and bounded gap repair run when PostgreSQL is configured; deep historical pagination/backfill and comprehensive provider failover tests remain outstanding.
 - Basic Prometheus metrics are exposed at `/health/metrics`; distributed tracing, structured logs, alert routing and SLO dashboards are not configured.
