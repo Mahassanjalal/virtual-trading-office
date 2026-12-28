@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { ApiResearchProposal, vtoApi } from './api';
 
 interface ResearchPanelProps {
@@ -7,7 +7,7 @@ interface ResearchPanelProps {
   userId: string;
 }
 
-const inputStyle: React.CSSProperties = {
+const inputStyle: CSSProperties = {
   width: '100%', boxSizing: 'border-box', padding: 10, borderRadius: 8,
   border: '1px solid #40516a', background: '#0b1423', color: '#e5edf7',
 };
