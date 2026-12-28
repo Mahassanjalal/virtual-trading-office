@@ -36,7 +36,7 @@ export class TradingRepository {
 
   isEnabled(): boolean { return this.persistence.isEnabled(); }
 
-  async reconcileOrderState(accountId = ACCOUNT_ID): Promise<void> {
+  async reconcileOrderState(accountId = accountId): Promise<void> {
     if (!this.isEnabled()) return;
     await this.persistence.transaction(async client => {
       // Rebuild aggregate order fill state from the immutable fill ledger on startup.
@@ -71,7 +71,7 @@ export class TradingRepository {
     });
   }
 
-  async listOrders(limit = 100): Promise<PaperOrder[]> {
+  async listOrders(limit = 100, accountId = 'default-paper'): Promise<PaperOrder[]> {
     if (!this.isEnabled()) return [];
     const rows = await this.persistence.transaction(async client => {
       const result = await client.query<OrderRow>(
@@ -79,7 +79,7 @@ export class TradingRepository {
           fill_price::text, fees_usd::text, status, risk_decision, created_at,filled_quantity::text,average_fill_price::text,order_type,time_in_force,
           (quantity * COALESCE(fill_price, limit_price))::text AS notional_usd
          FROM vto_orders WHERE account_id = $1 ORDER BY created_at DESC LIMIT $2`,
-        [ACCOUNT_ID, Math.max(1, Math.min(limit, 2000))],
+        [accountId, Math.max(1, Math.min(limit, 2000))],
       );
       return result.rows;
     });
@@ -87,6 +87,7 @@ export class TradingRepository {
   }
 
   async submitPaperOrder(input: {
+    accountId?: string;
     proposal: OrderProposal;
     risk: RiskDecision;
     fillPrice: number;
@@ -94,12 +95,12 @@ export class TradingRepository {
     feeUsd: number;
     agent?: TradingAgent;
   }): Promise<{ order: PaperOrder; committed: boolean }> {
-    const { proposal, risk, fillPrice, notionalUsd, feeUsd, agent } = input;
+    const { proposal, risk, fillPrice, notionalUsd, feeUsd, agent, accountId = 'default-paper' } = input;
     return this.persistence.transaction(async client => {
       // Serializes account-level cash, position and idempotency decisions.
       const balance = await client.query<{ cash_usd: string; realized_pnl_usd: string; fees_usd: string; orders_today: number; kill_switch_active: boolean }>(
         'SELECT cash_usd::text, realized_pnl_usd::text, fees_usd::text, orders_today, kill_switch_active FROM vto_account_balances WHERE account_id = $1 FOR UPDATE',
-        [ACCOUNT_ID],
+        [accountId],
       );
       const accountBalance = balance.rows[0];
       if (!accountBalance) throw new Error('Default paper account is not initialized. Apply database migrations first.');
@@ -109,7 +110,7 @@ export class TradingRepository {
           fill_price::text, fees_usd::text, status, risk_decision, created_at,filled_quantity::text,average_fill_price::text,order_type,time_in_force,
           (quantity * COALESCE(fill_price, limit_price))::text AS notional_usd
          FROM vto_orders WHERE account_id = $1 AND idempotency_key = $2`,
-        [ACCOUNT_ID, proposal.idempotencyKey],
+        [accountId, proposal.idempotencyKey],
       );
       const existingOrder = existing.rows[0];
       if (existingOrder) return { order: mapOrder(existingOrder), committed: false };
@@ -119,7 +120,7 @@ export class TradingRepository {
           `INSERT INTO vto_agents(agent_id, account_id, name, symbol, strategy, status, risk_budget_usd)
            VALUES ($1,$2,$3,$4,$5,$6,$7)
            ON CONFLICT(agent_id) DO NOTHING`,
-          [agent.id, ACCOUNT_ID, agent.name, agent.symbol, agent.strategy, agent.status, agent.riskBudgetUsd],
+          [agent.id, accountId, agent.name, agent.symbol, agent.strategy, agent.status, agent.riskBudgetUsd],
         );
       }
 
@@ -141,7 +142,7 @@ export class TradingRepository {
           const ownerKey = proposal.agentId ?? 'manual';
           const position = await client.query<{ quantity: string }>(
             'SELECT quantity::text FROM vto_positions WHERE account_id=$1 AND owner_key=$2 AND symbol=$3 FOR UPDATE',
-            [ACCOUNT_ID, ownerKey, proposal.symbol],
+            [accountId, ownerKey, proposal.symbol],
           );
           if (!position.rowCount || Number(position.rows[0].quantity) + 1e-10 < proposal.quantity) {
             finalRisk = { ...risk, approved: false, reasons: [...risk.reasons, 'ORDER_NOTIONAL_LIMIT'] };
@@ -155,7 +156,7 @@ export class TradingRepository {
           quantity, limit_price, fill_price, fees_usd, status, mode, risk_decision,
           filled_quantity, average_fill_price, updated_at)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'PAPER',$12,$13,$14,NOW())`,
-        [orderId, ACCOUNT_ID, proposal.agentId ?? null, proposal.idempotencyKey, proposal.symbol,
+        [orderId, accountId, proposal.agentId ?? null, proposal.idempotencyKey, proposal.symbol,
           proposal.side, proposal.quantity, proposal.limitPrice, actualFillPrice, actualFee, status,
           JSON.stringify(finalRisk), status === 'FILLED' ? proposal.quantity : 0, actualFillPrice],
       );
@@ -165,7 +166,7 @@ export class TradingRepository {
         const ownerKey = proposal.agentId ?? 'manual';
         const oldPosition = await client.query<{ quantity: string; average_entry_price: string }>(
           'SELECT quantity::text, average_entry_price::text FROM vto_positions WHERE account_id=$1 AND owner_key=$2 AND symbol=$3 FOR UPDATE',
-          [ACCOUNT_ID, ownerKey, proposal.symbol],
+          [accountId, ownerKey, proposal.symbol],
         );
         if (proposal.side === 'BUY') {
           const oldQty = oldPosition.rowCount ? Number(oldPosition.rows[0].quantity) : 0;
@@ -177,7 +178,7 @@ export class TradingRepository {
              VALUES($1,$2,$3,$4,$5,$6,NOW())
              ON CONFLICT(account_id, owner_key, symbol) DO UPDATE SET quantity=EXCLUDED.quantity,
                average_entry_price=EXCLUDED.average_entry_price, updated_at=NOW()`,
-            [ACCOUNT_ID, proposal.agentId ?? null, ownerKey, proposal.symbol, nextQty, nextAvg],
+            [accountId, proposal.agentId ?? null, ownerKey, proposal.symbol, nextQty, nextAvg],
           );
         } else {
           const currentPosition = oldPosition.rows[0];
@@ -185,30 +186,30 @@ export class TradingRepository {
           const oldQty = Number(currentPosition.quantity);
           const remaining = Math.max(0, oldQty - proposal.quantity);
           if (remaining <= 1e-10) {
-            await client.query('DELETE FROM vto_positions WHERE account_id=$1 AND owner_key=$2 AND symbol=$3', [ACCOUNT_ID, ownerKey, proposal.symbol]);
+            await client.query('DELETE FROM vto_positions WHERE account_id=$1 AND owner_key=$2 AND symbol=$3', [accountId, ownerKey, proposal.symbol]);
           } else {
             await client.query(
               'UPDATE vto_positions SET quantity=$4, updated_at=NOW() WHERE account_id=$1 AND owner_key=$2 AND symbol=$3',
-              [ACCOUNT_ID, ownerKey, proposal.symbol, remaining],
+              [accountId, ownerKey, proposal.symbol, remaining],
             );
           }
           const realized = (actualFillPrice - Number(oldPosition.rows[0].average_entry_price)) * proposal.quantity - actualFee;
           await client.query(
             'UPDATE vto_account_balances SET realized_pnl_usd=realized_pnl_usd+$2 WHERE account_id=$1',
-            [ACCOUNT_ID, realized],
+            [accountId, realized],
           );
         }
 
         await client.query(
           `INSERT INTO vto_order_fills(fill_id, account_id, order_id, quantity, price, fee_usd, liquidity)
            VALUES($1,$2,$3,$4,$5,$6,'SIMULATED')`,
-          [randomUUID(), ACCOUNT_ID, orderId, proposal.quantity, actualFillPrice, actualFee],
+          [randomUUID(), accountId, orderId, proposal.quantity, actualFillPrice, actualFee],
         );
         await client.query(
           `INSERT INTO vto_ledger_entries(entry_id, account_id, order_id, agent_id, entry_type,
             symbol, quantity, price, cash_delta_usd)
            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9),($10,$2,$3,$4,'FEE',$6,0,$8,$11)`,
-          [randomUUID(), ACCOUNT_ID, orderId, proposal.agentId ?? null,
+          [randomUUID(), accountId, orderId, proposal.agentId ?? null,
             proposal.side === 'BUY' ? 'BUY_FILL' : 'SELL_FILL', proposal.symbol, proposal.quantity,
             actualFillPrice, proposal.side === 'BUY' ? -gross : gross, randomUUID(), -actualFee],
         );
@@ -216,7 +217,7 @@ export class TradingRepository {
           `UPDATE vto_account_balances SET cash_usd=cash_usd+$2, fees_usd=fees_usd+$3,
              orders_today=orders_today+1, version=version+1, updated_at=NOW()
            WHERE account_id=$1`,
-          [ACCOUNT_ID, proposal.side === 'BUY' ? -gross - actualFee : gross - actualFee, actualFee],
+          [accountId, proposal.side === 'BUY' ? -gross - actualFee : gross - actualFee, actualFee],
         );
       }
 
@@ -232,12 +233,12 @@ export class TradingRepository {
       return { order: mapOrder(insertedOrder), committed: true };
     });
   }
-  async submitPendingOrder(input: { proposal: OrderProposal; risk: RiskDecision; agent?: TradingAgent }): Promise<PaperOrder> {
-    const { proposal, risk, agent } = input;
+  async submitPendingOrder(input: { accountId?: string; proposal: OrderProposal; risk: RiskDecision; agent?: TradingAgent }): Promise<PaperOrder> {
+    const { proposal, risk, agent, accountId = 'default-paper' } = input;
     return this.persistence.transaction(async client => {
       const balance = await client.query<{cash_usd:string;kill_switch_active:boolean;orders_today:number}>(
         'SELECT cash_usd::text,kill_switch_active,orders_today FROM vto_account_balances WHERE account_id=$1 FOR UPDATE',
-        [ACCOUNT_ID],
+        [accountId],
       );
       const account = balance.rows[0];
       if (!account) throw new Error('Default paper account is not initialized.');
@@ -245,7 +246,7 @@ export class TradingRepository {
         `SELECT order_id,agent_id,idempotency_key,symbol,side,quantity::text,limit_price::text,fill_price::text,
           fees_usd::text,status,risk_decision,created_at,filled_quantity::text
          FROM vto_orders WHERE account_id=$1 AND idempotency_key=$2`,
-        [ACCOUNT_ID,proposal.idempotencyKey],
+        [accountId,proposal.idempotencyKey],
       );
       if (existing.rows[0]) return mapOrder(existing.rows[0]);
       let finalRisk = risk;
@@ -253,7 +254,7 @@ export class TradingRepository {
       const reserved = await client.query<{reserved:string}>(
         `SELECT COALESCE(SUM((quantity-filled_quantity)*limit_price),0)::text AS reserved
          FROM vto_orders WHERE account_id=$1 AND side='BUY' AND status IN ('PENDING','PARTIALLY_FILLED')`,
-        [ACCOUNT_ID],
+        [accountId],
       );
       if (proposal.side === 'BUY' && Number(reserved.rows[0].reserved) + proposal.quantity*proposal.limitPrice > Number(account.cash_usd)) {
         finalRisk = { ...finalRisk, approved:false, reasons:[...finalRisk.reasons,'ORDER_NOTIONAL_LIMIT'] };
@@ -262,13 +263,13 @@ export class TradingRepository {
         const owner = proposal.agentId ?? 'manual';
         const position = await client.query<{quantity:string}>(
           'SELECT quantity::text FROM vto_positions WHERE account_id=$1 AND owner_key=$2 AND symbol=$3 FOR UPDATE',
-          [ACCOUNT_ID,owner,proposal.symbol],
+          [accountId,owner,proposal.symbol],
         );
         const pending = await client.query<{quantity:string}>(
           `SELECT COALESCE(SUM(quantity-filled_quantity),0)::text AS quantity FROM vto_orders
            WHERE account_id=$1 AND agent_id IS NOT DISTINCT FROM $2 AND symbol=$3 AND side='SELL'
            AND status IN ('PENDING','PARTIALLY_FILLED')`,
-          [ACCOUNT_ID,proposal.agentId??null,proposal.symbol],
+          [accountId,proposal.agentId??null,proposal.symbol],
         );
         if (!position.rowCount || Number(position.rows[0].quantity)-Number(pending.rows[0].quantity) < proposal.quantity-1e-10) {
           finalRisk = { ...finalRisk, approved:false, reasons:[...finalRisk.reasons,'ORDER_NOTIONAL_LIMIT'] };
@@ -277,17 +278,17 @@ export class TradingRepository {
       if (agent) await client.query(
         `INSERT INTO vto_agents(agent_id,account_id,name,symbol,strategy,status,risk_budget_usd)
          VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(agent_id) DO NOTHING`,
-        [agent.id,ACCOUNT_ID,agent.name,agent.symbol,agent.strategy,agent.status,agent.riskBudgetUsd]);
+        [agent.id,accountId,agent.name,agent.symbol,agent.strategy,agent.status,agent.riskBudgetUsd]);
       const status = finalRisk.approved ? 'PENDING' : 'REJECTED';
       const id = randomUUID();
       await client.query(
         `INSERT INTO vto_orders(order_id,account_id,agent_id,idempotency_key,symbol,side,quantity,limit_price,
           fill_price,fees_usd,status,mode,risk_decision,filled_quantity,average_fill_price,order_type,time_in_force,updated_at)
          VALUES($1,$2,$3,$4,$5,$6,$7,$8,NULL,0,$9,'PAPER',$10,0,NULL,'LIMIT','GTC',NOW())`,
-        [id,ACCOUNT_ID,proposal.agentId??null,proposal.idempotencyKey,proposal.symbol,proposal.side,
+        [id,accountId,proposal.agentId??null,proposal.idempotencyKey,proposal.symbol,proposal.side,
           proposal.quantity,proposal.limitPrice,status,JSON.stringify(finalRisk)],
       );
-      await client.query('UPDATE vto_account_balances SET orders_today=orders_today+CASE WHEN $2=\'PENDING\' THEN 1 ELSE 0 END,version=version+1,updated_at=NOW() WHERE account_id=$1',[ACCOUNT_ID,status]);
+      await client.query('UPDATE vto_account_balances SET orders_today=orders_today+CASE WHEN $2=\'PENDING\' THEN 1 ELSE 0 END,version=version+1,updated_at=NOW() WHERE account_id=$1',[accountId,status]);
       const result = await client.query<OrderRow>(
         `SELECT order_id,agent_id,idempotency_key,symbol,side,quantity::text,limit_price::text,fill_price::text,
           fees_usd::text,status,risk_decision,created_at,filled_quantity::text
@@ -296,16 +297,16 @@ export class TradingRepository {
     });
   }
 
-  async applyPaperFill(orderId: string, quantity: number, price: number, feeUsd: number): Promise<PaperOrder> {
+  async applyPaperFill(orderId: string, quantity: number, price: number, feeUsd: number, accountId = 'default-paper'): Promise<PaperOrder> {
     return this.persistence.transaction(async client => {
       const balance = await client.query<{cash_usd:string;kill_switch_active:boolean}>(
-        'SELECT cash_usd::text,kill_switch_active FROM vto_account_balances WHERE account_id=$1 FOR UPDATE',[ACCOUNT_ID]);
+        'SELECT cash_usd::text,kill_switch_active FROM vto_account_balances WHERE account_id=$1 FOR UPDATE',[accountId]);
       if (!balance.rows[0]) throw new Error('Default paper account is not initialized.');
       if (balance.rows[0].kill_switch_active) throw new Error('Global paper kill switch blocks pending-order fills.');
       const found = await client.query<OrderRow>(
         `SELECT order_id,agent_id,idempotency_key,symbol,side,quantity::text,limit_price::text,fill_price::text,
           fees_usd::text,status,risk_decision,created_at,filled_quantity::text
-         FROM vto_orders WHERE account_id=$1 AND order_id=$2 FOR UPDATE`,[ACCOUNT_ID,orderId]);
+         FROM vto_orders WHERE account_id=$1 AND order_id=$2 FOR UPDATE`,[accountId,orderId]);
       const order = found.rows[0];
       if (!order) throw new Error('Paper order not found.');
       if (order.status !== 'PENDING' && order.status !== 'PARTIALLY_FILLED') throw new Error('Only open paper orders can receive fills.');
@@ -317,7 +318,7 @@ export class TradingRepository {
       const owner = order.agent_id ?? 'manual';
       const oldPosition = await client.query<{quantity:string;average_entry_price:string}>(
         'SELECT quantity::text,average_entry_price::text FROM vto_positions WHERE account_id=$1 AND owner_key=$2 AND symbol=$3 FOR UPDATE',
-        [ACCOUNT_ID,owner,order.symbol]);
+        [accountId,owner,order.symbol]);
       if (order.side==='SELL' && (!oldPosition.rowCount || Number(oldPosition.rows[0].quantity)+1e-10<quantity)) {
         throw new Error('Insufficient paper position for this fill.');
       }
@@ -329,24 +330,24 @@ export class TradingRepository {
           `INSERT INTO vto_positions(account_id,agent_id,owner_key,symbol,quantity,average_entry_price,updated_at)
            VALUES($1,$2,$3,$4,$5,$6,NOW()) ON CONFLICT(account_id,owner_key,symbol) DO UPDATE SET
            quantity=EXCLUDED.quantity,average_entry_price=EXCLUDED.average_entry_price,updated_at=NOW()`,
-          [ACCOUNT_ID,order.agent_id,owner,order.symbol,nextQty,(oldQty*oldAvg+quantity*price)/nextQty]);
+          [accountId,order.agent_id,owner,order.symbol,nextQty,(oldQty*oldAvg+quantity*price)/nextQty]);
       } else {
         const current=Number(oldPosition.rows[0].quantity),remainingPosition=current-quantity;
         if(remainingPosition<=1e-10) await client.query(
-          'DELETE FROM vto_positions WHERE account_id=$1 AND owner_key=$2 AND symbol=$3',[ACCOUNT_ID,owner,order.symbol]);
+          'DELETE FROM vto_positions WHERE account_id=$1 AND owner_key=$2 AND symbol=$3',[accountId,owner,order.symbol]);
         else await client.query(
           'UPDATE vto_positions SET quantity=$4,updated_at=NOW() WHERE account_id=$1 AND owner_key=$2 AND symbol=$3',
-          [ACCOUNT_ID,owner,order.symbol,remainingPosition]);
+          [accountId,owner,order.symbol,remainingPosition]);
         const realized=(price-Number(oldPosition.rows[0].average_entry_price))*quantity-feeUsd;
-        await client.query('UPDATE vto_account_balances SET realized_pnl_usd=realized_pnl_usd+$2 WHERE account_id=$1',[ACCOUNT_ID,realized]);
+        await client.query('UPDATE vto_account_balances SET realized_pnl_usd=realized_pnl_usd+$2 WHERE account_id=$1',[accountId,realized]);
       }
       await client.query(
         `INSERT INTO vto_order_fills(fill_id,account_id,order_id,quantity,price,fee_usd,liquidity)
-         VALUES($1,$2,$3,$4,$5,$6,'SIMULATED')`,[randomUUID(),ACCOUNT_ID,orderId,quantity,price,feeUsd]);
+         VALUES($1,$2,$3,$4,$5,$6,'SIMULATED')`,[randomUUID(),accountId,orderId,quantity,price,feeUsd]);
       await client.query(
         `INSERT INTO vto_ledger_entries(entry_id,account_id,order_id,agent_id,entry_type,symbol,quantity,price,cash_delta_usd)
          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9),($10,$2,$3,$4,'FEE',$6,0,$8,$11)`,
-        [randomUUID(),ACCOUNT_ID,orderId,order.agent_id,order.side==='BUY'?'BUY_FILL':'SELL_FILL',
+        [randomUUID(),accountId,orderId,order.agent_id,order.side==='BUY'?'BUY_FILL':'SELL_FILL',
           order.symbol,quantity,price,order.side==='BUY'?-gross:gross,randomUUID(),-feeUsd]);
       const priorQty=Number(order.filled_quantity??0), nextQty=priorQty+quantity;
       const oldAvgFill=Number(order.average_fill_price??order.fill_price??0);
@@ -355,28 +356,28 @@ export class TradingRepository {
       await client.query(
         `UPDATE vto_orders SET filled_quantity=$3,average_fill_price=$4,fill_price=$4,
           fees_usd=fees_usd+$5,status=$6,updated_at=NOW() WHERE account_id=$1 AND order_id=$2`,
-        [ACCOUNT_ID,orderId,nextQty,avg,feeUsd,status]);
+        [accountId,orderId,nextQty,avg,feeUsd,status]);
       await client.query(
         `UPDATE vto_account_balances SET cash_usd=cash_usd+$2,fees_usd=fees_usd+$3,
           version=version+1,updated_at=NOW() WHERE account_id=$1`,
-        [ACCOUNT_ID,order.side==='BUY'?-gross-feeUsd:gross-feeUsd,feeUsd]);
+        [accountId,order.side==='BUY'?-gross-feeUsd:gross-feeUsd,feeUsd]);
       const result=await client.query<OrderRow>(
         `SELECT order_id,agent_id,idempotency_key,symbol,side,quantity::text,limit_price::text,fill_price::text,
           fees_usd::text,status,risk_decision,created_at,filled_quantity::text,average_fill_price::text
-         FROM vto_orders WHERE account_id=$1 AND order_id=$2`,[ACCOUNT_ID,orderId]);
+         FROM vto_orders WHERE account_id=$1 AND order_id=$2`,[accountId,orderId]);
       return mapOrder(result.rows[0]);
     });
   }
 
-  async cancelOpenOrder(orderId: string, reason = 'Cancelled by operator'): Promise<PaperOrder> {
+  async cancelOpenOrder(orderId: string, reason = 'Cancelled by operator', accountId = 'default-paper'): Promise<PaperOrder> {
     return this.persistence.transaction(async client => {
-      await client.query('SELECT account_id FROM vto_account_balances WHERE account_id=$1 FOR UPDATE',[ACCOUNT_ID]);
+      await client.query('SELECT account_id FROM vto_account_balances WHERE account_id=$1 FOR UPDATE',[accountId]);
       const result=await client.query<OrderRow>(
         `UPDATE vto_orders SET status='CANCELLED',cancelled_at=NOW(),cancellation_reason=$3,updated_at=NOW()
          WHERE account_id=$1 AND order_id=$2 AND status IN ('PENDING','PARTIALLY_FILLED')
          RETURNING order_id,agent_id,idempotency_key,symbol,side,quantity::text,limit_price::text,fill_price::text,
           fees_usd::text,status,risk_decision,created_at,filled_quantity::text`,
-        [ACCOUNT_ID,orderId,reason.slice(0,250)]);
+        [accountId,orderId,reason.slice(0,250)]);
       if (!result.rowCount) throw new Error('Order not found or is no longer open.');
       return mapOrder(result.rows[0]);
     });
