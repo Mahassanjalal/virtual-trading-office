@@ -115,7 +115,7 @@ export class OfficeService implements OnModuleInit {
 
   private persistEvents(accountId: string): void {
     if (!this.eventRepository.isEnabled()) {
-      void this.persistence.save(`office.events.${accountId}`, this.events.get(accountId) ?? [])
+      void this.persistence.save(accountId === 'default-paper' ? 'office.events' : `office.events.${accountId}`, this.events.get(accountId) ?? [])
         .catch(error => console.error('VTO event persistence failed', error));
     }
   }
