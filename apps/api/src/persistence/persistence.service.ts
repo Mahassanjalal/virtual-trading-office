@@ -74,6 +74,26 @@ export class PersistenceService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  async publish(channel: string, payload: unknown): Promise<void> {
+    if (!this.ready || !this.pool) return;
+    if (!/^[a-z0-9_]{1,60}$/.test(channel)) throw new Error('Invalid PostgreSQL notification channel.');
+    await this.pool.query('SELECT pg_notify($1,$2)', [channel, JSON.stringify(payload)]);
+  }
+
+  async subscribe(channel: string, handler: (payload: unknown) => void): Promise<() => Promise<void>> {
+    if (!this.ready || !this.pool) return async () => undefined;
+    if (!/^[a-z0-9_]{1,60}$/.test(channel)) throw new Error('Invalid PostgreSQL notification channel.');
+    const client = await this.pool.connect();
+    await client.query(`LISTEN ${channel}`);
+    const onNotification = (message: { channel: string; payload?: string }) => {
+      if (message.channel !== channel || !message.payload) return;
+      try { handler(JSON.parse(message.payload)); } catch (error) { console.error('VTO notification payload rejected', error); }
+    };
+    client.on('notification', onNotification);
+    client.on('error', error => console.error('VTO PostgreSQL listener error', error));
+    return async () => { client.removeListener('notification', onNotification); await client.query(`UNLISTEN ${channel}`).catch(() => undefined); client.release(); };
+  }
+
   async load<T>(key: string): Promise<T | null> {
     if (!this.ready || !this.pool) return null;
     const result = await this.pool.query<{ payload: T }>('SELECT payload FROM vto_state WHERE state_key = $1', [key]);
