@@ -1,0 +1,115 @@
+import {
+  Injectable, OnModuleInit, ServiceUnavailableException, UnauthorizedException,
+} from '@nestjs/common';
+import { createHash, randomBytes, randomUUID, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
+import { PersistenceService } from '../persistence/persistence.service';
+import type { AuthenticatedUser, VtoRole } from './auth.types';
+
+const scrypt = promisify(scryptCallback);
+const SESSION_TTL_HOURS = 12;
+const ACCOUNT_ID = 'default-paper';
+
+interface UserRow {
+  user_id: string; account_id: string; email: string; password_hash: string; role: VtoRole; is_active: boolean;
+}
+
+@Injectable()
+export class AuthService implements OnModuleInit {
+  constructor(private readonly persistence: PersistenceService) {}
+
+  async onModuleInit(): Promise<void> {
+    if (!this.persistence.isEnabled()) return;
+    const email = process.env.VTO_BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase();
+    const password = process.env.VTO_BOOTSTRAP_ADMIN_PASSWORD;
+    if (!email && !password) return;
+    if (!email || !password || password.length < 14) {
+      throw new Error('Set both VTO_BOOTSTRAP_ADMIN_EMAIL and VTO_BOOTSTRAP_ADMIN_PASSWORD (minimum 14 characters).');
+    }
+    const hash = await this.hashPassword(password);
+    await this.persistence.transaction(async client => {
+      await client.query(
+        `INSERT INTO vto_users(user_id, account_id, email, password_hash, role)
+         VALUES($1,$2,$3,$4,'OWNER') ON CONFLICT(account_id,email) DO NOTHING`,
+        [randomUUID(), ACCOUNT_ID, email, hash],
+      );
+    });
+  }
+
+  private ensureDatabase(): void {
+    if (!this.persistence.isEnabled()) {
+      throw new ServiceUnavailableException('Authentication requires PostgreSQL. Configure DATABASE_URL; API access fails closed without persistent sessions.');
+    }
+  }
+
+  private async hashPassword(password: string): Promise<string> {
+    const salt = randomBytes(16);
+    const derived = await scrypt(password, salt, 64) as Buffer;
+    return `scrypt:${salt.toString('hex')}:${derived.toString('hex')}`;
+  }
+
+  private async verifyPassword(password: string, encoded: string): Promise<boolean> {
+    const [algorithm, saltHex, hashHex] = encoded.split(':');
+    if (algorithm !== 'scrypt' || !saltHex || !hashHex) return false;
+    const expected = Buffer.from(hashHex, 'hex');
+    const actual = await scrypt(password, Buffer.from(saltHex, 'hex'), expected.length) as Buffer;
+    return actual.length === expected.length && timingSafeEqual(actual, expected);
+  }
+
+  async login(emailInput: string, password: string): Promise<{ accessToken: string; tokenType: 'Bearer'; expiresAt: string; user: AuthenticatedUser }> {
+    this.ensureDatabase();
+    const email = emailInput.trim().toLowerCase();
+    const rows = await this.persistence.transaction(async client => {
+      const result = await client.query<UserRow>(
+        'SELECT user_id,account_id,email,password_hash,role,is_active FROM vto_users WHERE account_id=$1 AND email=$2',
+        [ACCOUNT_ID, email],
+      );
+      return result.rows;
+    });
+    const user = rows[0];
+    if (!user || !user.is_active || !(await this.verifyPassword(password, user.password_hash))) {
+      throw new UnauthorizedException('Invalid email or password.');
+    }
+    const accessToken = randomBytes(32).toString('base64url');
+    const expiresAt = new Date(Date.now() + SESSION_TTL_HOURS * 60 * 60 * 1000);
+    const tokenHash = createHash('sha256').update(accessToken).digest('hex');
+    await this.persistence.transaction(async client => {
+      await client.query(
+        'INSERT INTO vto_sessions(session_id,user_id,token_hash,expires_at) VALUES($1,$2,$3,$4)',
+        [randomUUID(), user.user_id, tokenHash, expiresAt],
+      );
+      await client.query(
+        `INSERT INTO vto_audit_logs(audit_id,account_id,actor_user_id,action,resource_type,resource_id,details)
+         VALUES($1,$2,$3,'AUTH_LOGIN','SESSION',$4,'{}'::jsonb)`,
+        [randomUUID(), user.account_id, user.user_id, tokenHash.slice(0, 12)],
+      );
+    });
+    return {
+      accessToken, tokenType: 'Bearer', expiresAt: expiresAt.toISOString(),
+      user: { userId: user.user_id, accountId: user.account_id, email: user.email, role: user.role },
+    };
+  }
+
+  async authenticate(token: string): Promise<AuthenticatedUser> {
+    this.ensureDatabase();
+    if (!token || token.length > 512) throw new UnauthorizedException('Invalid session token.');
+    const tokenHash = createHash('sha256').update(token).digest('hex');
+    const result = await this.persistence.transaction(async client => client.query<UserRow & { expires_at: Date | string }>(
+      `SELECT u.user_id,u.account_id,u.email,u.role,u.is_active,s.expires_at
+       FROM vto_sessions s JOIN vto_users u ON u.user_id=s.user_id
+       WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>NOW() AND u.is_active=TRUE`,
+      [tokenHash],
+    ));
+    const user = result.rows[0];
+    if (!user) throw new UnauthorizedException('Session is invalid or expired.');
+    return { userId: user.user_id, accountId: user.account_id, email: user.email, role: user.role };
+  }
+
+  async logout(token: string): Promise<void> {
+    this.ensureDatabase();
+    const tokenHash = createHash('sha256').update(token).digest('hex');
+    await this.persistence.transaction(async client => {
+      await client.query('UPDATE vto_sessions SET revoked_at=NOW() WHERE token_hash=$1 AND revoked_at IS NULL', [tokenHash]);
+    });
+  }
+}
