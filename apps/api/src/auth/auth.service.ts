@@ -205,6 +205,32 @@ export class AuthService implements OnModuleInit {
     });
   }
 
+  async removeAccountMember(actor: AuthenticatedUser, userId: string): Promise<{ removed: true; userId: string; accountId: string }> {
+    this.ensureDatabase();
+    return this.persistence.transaction(async client => {
+      const selected = await client.query<{ role: VtoRole }>(
+        'SELECT role FROM vto_account_memberships WHERE account_id=$1 AND user_id=$2 FOR UPDATE',
+        [actor.accountId,userId],
+      );
+      const membership = selected.rows[0];
+      if (!membership) throw new ConflictException('Account membership was not found.');
+      if (membership.role === 'OWNER') throw new ForbiddenException('The account owner membership cannot be removed.');
+      if (actor.role === 'ADMIN' && membership.role === 'ADMIN') {
+        throw new ForbiddenException('Only an owner can remove an administrator.');
+      }
+      await client.query(
+        'DELETE FROM vto_account_memberships WHERE account_id=$1 AND user_id=$2',
+        [actor.accountId,userId],
+      );
+      await client.query(
+        `INSERT INTO vto_audit_logs(audit_id,account_id,actor_user_id,action,resource_type,resource_id,details)
+         VALUES($1,$2,$3,'AUTH_ACCOUNT_MEMBER_REMOVED','USER',$4,'{}'::jsonb)`,
+        [randomUUID(),actor.accountId,actor.userId,userId],
+      );
+      return { removed: true, userId, accountId: actor.accountId };
+    });
+  }
+
   async createUser(actor: AuthenticatedUser, emailInput: string, password: string, role: VtoRole): Promise<{userId:string;email:string;role:VtoRole;accountId:string}> {
     this.ensureDatabase();
     if (role === 'OWNER') throw new ForbiddenException('Owner role cannot be delegated through user provisioning.');
