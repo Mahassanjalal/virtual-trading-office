@@ -14,6 +14,8 @@ interface ProposalDbRow {
   risk_assessment:Record<string,number|string|boolean>; status:StrategyProposal['status'];
   created_by:string; reviewed_by:string|null; reviewed_at:Date|string|null;
   created_at:Date|string; updated_at:Date|string;
+  generation_provider?:'openai-compatible'|null; generation_model?:string|null; generation_prompt_version?:string|null;
+  generation_input_tokens?:number|null; generation_output_tokens?:number|null; generation_estimated_cost_usd?:string|number|null;
 }
 
 export interface StrategyProposal {
@@ -23,6 +25,7 @@ export interface StrategyProposal {
   status: 'PROPOSED' | 'APPROVED' | 'REJECTED' | 'DEPLOYED' | 'ARCHIVED';
   createdBy: string; reviewedBy?: string; reviewedAt?: string;
   deploymentMode: 'PAPER'; createdAt: string; updatedAt: string;
+  generation?: {provider:'openai-compatible';model:string;promptVersion:string;inputTokens:number;outputTokens:number;estimatedCostUsd:number|null};
 }
 
 @Injectable()
@@ -37,9 +40,18 @@ export class ResearchService {
     this.ensureDatabase();
     return this.persistence.transaction(async client => {
       const result = await client.query<ProposalDbRow>(
-        `SELECT proposal_id,strategy_name,symbol,timeframe,parameters,thesis,evidence,risk_assessment,status,
-          created_by,reviewed_by,reviewed_at,deployment_mode,created_at,updated_at
-         FROM vto_strategy_proposals WHERE account_id=$1 ORDER BY created_at DESC LIMIT 100`,
+        `SELECT p.proposal_id,p.strategy_name,p.symbol,p.timeframe,p.parameters,p.thesis,p.evidence,p.risk_assessment,p.status,
+          p.created_by,p.reviewed_by,p.reviewed_at,p.deployment_mode,p.created_at,p.updated_at,
+          ai.provider AS generation_provider,ai.model AS generation_model,ai.prompt_version AS generation_prompt_version,
+          ai.input_tokens AS generation_input_tokens,ai.output_tokens AS generation_output_tokens,
+          ai.estimated_cost_usd AS generation_estimated_cost_usd
+         FROM vto_strategy_proposals p
+         LEFT JOIN LATERAL (
+           SELECT provider,model,prompt_version,input_tokens,output_tokens,estimated_cost_usd
+           FROM vto_ai_research_runs WHERE proposal_id=p.proposal_id AND status='SUCCEEDED'
+           ORDER BY created_at DESC LIMIT 1
+         ) ai ON TRUE
+         WHERE p.account_id=$1 ORDER BY p.created_at DESC LIMIT 100`,
         [user.accountId],
       );
       return result.rows.map(mapProposal);
@@ -248,6 +260,14 @@ function mapProposal(row: ProposalDbRow): StrategyProposal {
     reviewedAt: row.reviewed_at ? new Date(row.reviewed_at).toISOString() : undefined,
     deploymentMode: 'PAPER', createdAt: new Date(row.created_at).toISOString(),
     updatedAt: new Date(row.updated_at).toISOString(),
+    ...(row.generation_model ? { generation: {
+      provider: 'openai-compatible' as const, model: row.generation_model,
+      promptVersion: row.generation_prompt_version ?? 'research-proposal-v1',
+      inputTokens: Number(row.generation_input_tokens ?? 0),
+      outputTokens: Number(row.generation_output_tokens ?? 0),
+      estimatedCostUsd: row.generation_estimated_cost_usd === null || row.generation_estimated_cost_usd === undefined
+        ? null : Number(row.generation_estimated_cost_usd),
+    } } : {}),
   };
 }
 async function audit(client: PoolClient,user: AuthenticatedUser,action:string,type:string,id:string,details:Record<string,unknown>):Promise<void>{
