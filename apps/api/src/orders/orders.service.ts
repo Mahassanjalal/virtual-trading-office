@@ -155,4 +155,30 @@ export class OrdersService implements OnModuleInit {
     return updated;
   }
 
+  async matchOpenOrders(getMarketPrice: (symbol: string) => number): Promise<number> {
+    if (!this.tradingRepository.isEnabled()) return 0;
+    let fills = 0;
+    const openOrders = this.orders.filter(order => order.status === 'PENDING' || order.status === 'PARTIALLY_FILLED');
+    for (const order of openOrders) {
+      const marketPrice = getMarketPrice(order.proposal.symbol);
+      const crossed = order.proposal.side === 'BUY'
+        ? marketPrice <= order.proposal.limitPrice
+        : marketPrice >= order.proposal.limitPrice;
+      if (!crossed) continue;
+      const remaining = order.proposal.quantity - (order.filledQuantity ?? 0);
+      // Deterministic simulated liquidity: at most 25% of the remaining size per
+      // automation cycle. This is explicitly a paper fill model, not an order book.
+      const candidate = Math.floor(remaining * 0.25 * 1_000_000) / 1_000_000;
+      const quantity = candidate < 0.000001 ? remaining : candidate;
+      try {
+        await this.applyFill(order.id, quantity, marketPrice);
+        fills += 1;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (!message.includes('limit') && !message.includes('slippage')) throw error;
+      }
+    }
+    return fills;
+  }
+
 }
