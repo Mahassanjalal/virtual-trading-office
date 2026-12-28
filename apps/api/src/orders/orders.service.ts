@@ -20,6 +20,7 @@ export class OrdersService implements OnModuleInit {
   ) {}
 
   async onModuleInit(): Promise<void> {
+    if (this.tradingRepository.isEnabled()) await this.tradingRepository.reconcileOrderState('default-paper');
     const saved = this.tradingRepository.isEnabled()
       ? await this.tradingRepository.listOrders(2000)
       : await this.persistence.load<PaperOrder[]>('orders.history') ?? [];
