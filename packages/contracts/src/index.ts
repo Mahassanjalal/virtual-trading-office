@@ -2,7 +2,7 @@ export type AgentStatus = 'ACTIVE' | 'WATCHING' | 'PAUSED' | 'STOPPED';
 export type TradingMode = 'DEMO' | 'PAPER' | 'SHADOW' | 'LIVE';
 export type OrderSide = 'BUY' | 'SELL';
 export type OrderStatus = 'FILLED' | 'REJECTED';
-export type RiskReason = 'KILL_SWITCH_ACTIVE' | 'LIVE_MODE_DISABLED' | 'UNKNOWN_SYMBOL' | 'INVALID_QUANTITY' | 'INVALID_PRICE' | 'ORDER_NOTIONAL_LIMIT' | 'DAILY_ORDER_LIMIT';
+export type RiskReason = 'KILL_SWITCH_ACTIVE' | 'LIVE_MODE_DISABLED' | 'UNKNOWN_SYMBOL' | 'INVALID_QUANTITY' | 'INVALID_PRICE' | 'ORDER_NOTIONAL_LIMIT' | 'DAILY_ORDER_LIMIT' | 'DAILY_LOSS_LIMIT';
 
 export interface TradingAgent {
   id: string; name: string; symbol: string; strategy: string; status: AgentStatus;
