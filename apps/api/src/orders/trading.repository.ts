@@ -5,7 +5,7 @@ import { PersistenceService } from '../persistence/persistence.service';
 
 const ACCOUNT_ID = 'default-paper';
 interface OrderRow {
-  order_id: string; agent_id: string | null; symbol: string; side: 'BUY' | 'SELL';
+  order_id: string; agent_id: string | null; idempotency_key: string; symbol: string; side: 'BUY' | 'SELL';
   quantity: string; limit_price: string; fill_price: string | null; fees_usd: string;
   status: 'FILLED' | 'REJECTED'; risk_decision: RiskDecision; created_at: Date | string;
   notional_usd?: string;
@@ -17,7 +17,7 @@ function mapOrder(row: OrderRow): PaperOrder {
     ...(row.agent_id ? { agentId: row.agent_id } : {}),
     symbol: row.symbol, side: row.side, quantity,
     limitPrice: Number(row.limit_price),
-    idempotencyKey: '',
+    idempotencyKey: row.idempotency_key,
   };
   return {
     id: row.order_id, proposal, status: row.status, mode: 'PAPER',
@@ -37,7 +37,7 @@ export class TradingRepository {
     if (!this.isEnabled()) return [];
     const rows = await this.persistence.transaction(async client => {
       const result = await client.query<OrderRow>(
-        `SELECT order_id, agent_id, symbol, side, quantity::text, limit_price::text,
+        `SELECT order_id, agent_id, idempotency_key, symbol, side, quantity::text, limit_price::text,
           fill_price::text, fees_usd::text, status, risk_decision, created_at,
           (quantity * COALESCE(fill_price, limit_price))::text AS notional_usd
          FROM vto_orders WHERE account_id = $1 ORDER BY created_at DESC LIMIT $2`,
@@ -55,7 +55,7 @@ export class TradingRepository {
     notionalUsd: number;
     feeUsd: number;
     agent?: TradingAgent;
-  }): Promise<PaperOrder> {
+  }): Promise<{ order: PaperOrder; committed: boolean }> {
     const { proposal, risk, fillPrice, notionalUsd, feeUsd, agent } = input;
     return this.persistence.transaction(async client => {
       // Serializes account-level cash, position and idempotency decisions.
@@ -72,7 +72,7 @@ export class TradingRepository {
          FROM vto_orders WHERE account_id = $1 AND idempotency_key = $2`,
         [ACCOUNT_ID, proposal.idempotencyKey],
       );
-      if (existing.rowCount) return mapOrder(existing.rows[0]);
+      if (existing.rowCount) return { order: mapOrder(existing.rows[0]), committed: false };
 
       if (agent) {
         await client.query(
@@ -186,7 +186,7 @@ export class TradingRepository {
          FROM vto_orders WHERE order_id=$1`,
         [orderId],
       );
-      return mapOrder(result.rows[0]);
+      return { order: mapOrder(result.rows[0]), committed: true };
     });
   }
 }
