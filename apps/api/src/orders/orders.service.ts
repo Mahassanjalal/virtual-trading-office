@@ -49,7 +49,7 @@ export class OrdersService implements OnModuleInit {
     if (prior) return prior;
 
     let agentRiskBudgetUsd = 500;
-    let agent: ReturnType<AgentsService['get']> | undefined;
+    let agent: Awaited<ReturnType<AgentsService['get']>> | undefined;
     if (proposal.agentId) {
       agent = await this.agents.get(proposal.agentId,'default-paper');
       agentRiskBudgetUsd = agent.riskBudgetUsd;
