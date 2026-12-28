@@ -50,7 +50,7 @@ export class OrdersService implements OnModuleInit {
     let agentRiskBudgetUsd = 500;
     let agent: ReturnType<AgentsService['get']> | undefined;
     if (proposal.agentId) {
-      agent = this.agents.get(proposal.agentId);
+      agent = await this.agents.get(proposal.agentId,'default-paper');
       agentRiskBudgetUsd = agent.riskBudgetUsd;
       if (agent.status !== 'ACTIVE') throw new BadRequestException('Orders can only be submitted by an ACTIVE agent');
       if (agent.symbol !== proposal.symbol) throw new BadRequestException('Order symbol does not match the agent watch symbol');
