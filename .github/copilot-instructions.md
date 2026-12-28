@@ -1,0 +1,3 @@
+Read `AGENTS.md`, `docs/PROJECT_PLAN.md`, `docs/ARCHITECTURE.md`, and `docs/TRADING_SAFETY.md` before substantial changes.
+
+Use strict TypeScript, modular boundaries, testable interfaces, safe paper defaults, and focused commits. Never hardcode secrets or wire live execution into demos. Every proposed order must pass deterministic independent risk checks. Add tests and update docs for behavior changes. Don't claim tests pass unless verified.
