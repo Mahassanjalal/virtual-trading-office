@@ -124,7 +124,7 @@ export class TradingRepository {
       );
 
       if (status === 'FILLED' && actualFillPrice !== null) {
-        const gross = proposal.quantity * actualFillPrice;
+        const gross = Math.round(proposal.quantity * actualFillPrice * 100) / 100;
         const ownerKey = proposal.agentId ?? 'manual';
         const oldPosition = await client.query<{ quantity: string; average_entry_price: string }>(
           'SELECT quantity::text, average_entry_price::text FROM vto_positions WHERE account_id=$1 AND owner_key=$2 AND symbol=$3 FOR UPDATE',
