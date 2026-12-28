@@ -3,7 +3,8 @@
 ## Milestone 0 — Foundation
 - [x] Product plan, architecture, safety policy, requirements, ADR, and coding-agent guides.
 - [x] pnpm workspace, strict TypeScript React/Vite/R3F web scaffold, Docker Compose infra.
-- [ ] CI format/lint/typecheck/test/build workflow.
+- [x] CI workflow configured for build/typecheck/tests/lint/Compose validation.
+- [ ] Verify first GitHub Actions run and address any failures.
 
 ## Milestone 1 — 3D Office (demo/paper only)
 - [x] First screenshot-inspired procedural office with eight desks, avatars, labels and camera.
