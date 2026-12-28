@@ -11,7 +11,9 @@ const validDraft = {
 
 describe('ResearchGenerationProvider', () => {
   beforeEach(() => {
+    vi.stubEnv('VTO_RESEARCH_API_KEY', '');
     vi.stubEnv('OPENAI_API_KEY', 'test-only-key');
+    vi.stubEnv('VTO_RESEARCH_BASE_URL', 'https://api.openai.com/v1');
     vi.stubEnv('VTO_RESEARCH_MODEL', 'gpt-4.1-mini');
     vi.stubEnv('VTO_RESEARCH_ALLOWED_MODELS', 'gpt-4.1-mini');
     vi.stubEnv('VTO_RESEARCH_ALLOWED_HOSTS', 'api.openai.com');
