@@ -259,7 +259,7 @@ export class AuthService implements OnModuleInit {
         return { userId: row.user_id, accountId: row.account_id, email: row.email, role: row.role };
       });
     } catch(error) {
-      if ((error as {code?:string})?.code==='23505') throw new ConflictException('A user with this email already exists in this paper account.');
+      if ((error as {code?:string})?.code==='23505') throw new ConflictException('A login identity with this email already exists. Add that existing user to the account instead.');
       throw error;
     }
   }
