@@ -1,0 +1,33 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: vto-postgres
+    environment:
+      POSTGRES_USER: vto
+      POSTGRES_PASSWORD: vto_local_dev_only
+      POSTGRES_DB: virtual_trading_office
+    ports:
+      - "5432:5432"
+    volumes:
+      - vto-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vto -d virtual_trading_office"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  redis:
+    image: redis:7-alpine
+    container_name: vto-redis
+    ports:
+      - "6379:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - vto-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+volumes:
+  vto-postgres-data:
+  vto-redis-data:
