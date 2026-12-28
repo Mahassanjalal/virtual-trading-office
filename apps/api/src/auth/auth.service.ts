@@ -176,6 +176,35 @@ export class AuthService implements OnModuleInit {
     return { accountId, mode: 'PAPER', currency: 'USD', startingCash: PAPER_STARTING_CASH_USD };
   }
 
+  async addAccountMember(
+    actor: AuthenticatedUser, emailInput: string, role: VtoRole,
+  ): Promise<{ userId: string; accountId: string; email: string; role: VtoRole }> {
+    this.ensureDatabase();
+    if (role === 'OWNER') throw new ForbiddenException('Owner membership cannot be delegated.');
+    if (actor.role === 'ADMIN' && role === 'ADMIN') throw new ForbiddenException('Only an owner can add another administrator.');
+    const email = emailInput.trim().toLowerCase();
+    return this.persistence.transaction(async client => {
+      const selected = await client.query<{ user_id: string; email: string; is_active: boolean }>(
+        'SELECT user_id,email,is_active FROM vto_users WHERE LOWER(email)=LOWER($1) FOR UPDATE',
+        [email],
+      );
+      const member = selected.rows[0];
+      if (!member || !member.is_active) throw new ConflictException('An active user with this email must already exist in another paper account.');
+      await client.query(
+        `INSERT INTO vto_account_memberships(account_id,user_id,role)
+         VALUES($1,$2,$3)
+         ON CONFLICT(account_id,user_id) DO UPDATE SET role=EXCLUDED.role`,
+        [actor.accountId,member.user_id,role],
+      );
+      await client.query(
+        `INSERT INTO vto_audit_logs(audit_id,account_id,actor_user_id,action,resource_type,resource_id,details)
+         VALUES($1,$2,$3,'AUTH_ACCOUNT_MEMBER_ADDED','USER',$4,$5::jsonb)`,
+        [randomUUID(),actor.accountId,actor.userId,member.user_id,JSON.stringify({email,role})],
+      );
+      return { userId: member.user_id, accountId: actor.accountId, email: member.email, role };
+    });
+  }
+
   async createUser(actor: AuthenticatedUser, emailInput: string, password: string, role: VtoRole): Promise<{userId:string;email:string;role:VtoRole;accountId:string}> {
     this.ensureDatabase();
     if (role === 'OWNER') throw new ForbiddenException('Owner role cannot be delegated through user provisioning.');
