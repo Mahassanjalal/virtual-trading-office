@@ -33,6 +33,12 @@ export class AuthService implements OnModuleInit {
          VALUES($1,$2,$3,$4,'OWNER') ON CONFLICT(account_id,email) DO NOTHING`,
         [randomUUID(), ACCOUNT_ID, email, hash],
       );
+      await client.query(
+        `INSERT INTO vto_account_memberships(account_id,user_id,role)
+         SELECT account_id,user_id,role FROM vto_users WHERE account_id=$1 AND email=$2
+         ON CONFLICT(account_id,user_id) DO UPDATE SET role=EXCLUDED.role`,
+        [ACCOUNT_ID,email],
+      );
     });
   }
 
@@ -61,7 +67,10 @@ export class AuthService implements OnModuleInit {
     const email = emailInput.trim().toLowerCase();
     const rows = await this.persistence.transaction(async client => {
       const result = await client.query<UserRow>(
-        'SELECT user_id,account_id,email,password_hash,role,is_active FROM vto_users WHERE account_id=$1 AND email=$2',
+        `SELECT u.user_id,u.account_id,u.email,u.password_hash,m.role,u.is_active
+         FROM vto_users u
+         JOIN vto_account_memberships m ON m.user_id=u.user_id AND m.account_id=u.account_id
+         WHERE u.account_id=$1 AND u.email=$2`,
         [ACCOUNT_ID, email],
       );
       return result.rows;
@@ -75,8 +84,8 @@ export class AuthService implements OnModuleInit {
     const tokenHash = createHash('sha256').update(accessToken).digest('hex');
     await this.persistence.transaction(async client => {
       await client.query(
-        'INSERT INTO vto_sessions(session_id,user_id,token_hash,expires_at) VALUES($1,$2,$3,$4)',
-        [randomUUID(), user.user_id, tokenHash, expiresAt],
+        'INSERT INTO vto_sessions(session_id,user_id,active_account_id,token_hash,expires_at) VALUES($1,$2,$3,$4,$5)',
+        [randomUUID(), user.user_id, user.account_id, tokenHash, expiresAt],
       );
       await client.query('UPDATE vto_users SET last_login_at=NOW(),updated_at=NOW() WHERE user_id=$1',[user.user_id]);
       await client.query('DELETE FROM vto_sessions WHERE expires_at < NOW() OR revoked_at < NOW() - INTERVAL \'30 days\'');
@@ -107,6 +116,10 @@ export class AuthService implements OnModuleInit {
            VALUES($1,$2,$3,$4,$5) RETURNING user_id,email,role,account_id`,
           [userId,actor.accountId,email,hash,role]);
         await client.query(
+          `INSERT INTO vto_account_memberships(account_id,user_id,role)
+           VALUES($1,$2,$3)`,
+          [actor.accountId,userId,role]);
+        await client.query(
           `INSERT INTO vto_audit_logs(audit_id,account_id,actor_user_id,action,resource_type,resource_id,details)
            VALUES($1,$2,$3,'AUTH_USER_CREATED','USER',$4,$5::jsonb)`,
           [randomUUID(),actor.accountId,actor.userId,userId,JSON.stringify({email,role})]);
@@ -124,9 +137,13 @@ export class AuthService implements OnModuleInit {
     if (!token || token.length > 512) throw new UnauthorizedException('Invalid session token.');
     const tokenHash = createHash('sha256').update(token).digest('hex');
     const result = await this.persistence.transaction(async client => client.query<UserRow & { expires_at: Date | string }>(
-      `SELECT u.user_id,u.account_id,u.email,u.role,u.is_active,s.expires_at
-       FROM vto_sessions s JOIN vto_users u ON u.user_id=s.user_id
-       WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>NOW() AND u.is_active=TRUE`,
+      `SELECT u.user_id,s.active_account_id AS account_id,u.email,m.role,u.is_active,s.expires_at
+       FROM vto_sessions s
+       JOIN vto_users u ON u.user_id=s.user_id
+       JOIN vto_account_memberships m
+         ON m.user_id=u.user_id AND m.account_id=s.active_account_id
+       WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>NOW()
+         AND u.is_active=TRUE`,
       [tokenHash],
     ));
     const user = result.rows[0];
