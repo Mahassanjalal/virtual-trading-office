@@ -53,27 +53,27 @@ INSERT INTO vto_orders(
 )
 SELECT (order_item->>'id')::uuid,
        'default-paper',
-       CASE WHEN agent_row.agent_id IS NOT NULL THEN proposal->>'agentId' ELSE NULL END,
-       proposal->>'idempotencyKey',
-       proposal->>'symbol',
-       proposal->>'side',
-       (proposal->>'quantity')::numeric,
-       (proposal->>'limitPrice')::numeric,
+       CASE WHEN agent_row.agent_id IS NOT NULL THEN proposal_row.proposal->>'agentId' ELSE NULL END,
+       proposal_row.proposal->>'idempotencyKey',
+       proposal_row.proposal->>'symbol',
+       proposal_row.proposal->>'side',
+       (proposal_row.proposal->>'quantity')::numeric,
+       (proposal_row.proposal->>'limitPrice')::numeric,
        NULLIF(order_item->>'fillPrice','')::numeric,
        COALESCE((order_item->>'feesUsd')::numeric,0),
        order_item->>'status',
        'PAPER',
        COALESCE(order_item->'risk','{}'::jsonb),
        COALESCE((order_item->>'createdAt')::timestamptz,NOW()),
-       CASE WHEN order_item->>'status'='FILLED' THEN (proposal->>'quantity')::numeric ELSE 0 END,
+       CASE WHEN order_item->>'status'='FILLED' THEN (proposal_row.proposal->>'quantity')::numeric ELSE 0 END,
        NULLIF(order_item->>'fillPrice','')::numeric,
        COALESCE((order_item->>'createdAt')::timestamptz,NOW())
 FROM vto_state state_row
 CROSS JOIN LATERAL jsonb_array_elements(state_row.payload) order_item
 CROSS JOIN LATERAL (SELECT order_item->'proposal' AS proposal) proposal_row
-LEFT JOIN vto_agents agent_row ON agent_row.agent_id = proposal_row.proposal->>'agentId'
+LEFT JOIN vto_agents agent_row ON agent_row.agent_id = proposal_row.proposal_row.proposal->>'agentId'
 WHERE state_row.state_key = 'orders.history'
-  AND proposal_row.proposal->>'idempotencyKey' IS NOT NULL
+  AND proposal_row.proposal_row.proposal->>'idempotencyKey' IS NOT NULL
 ON CONFLICT(order_id) DO NOTHING;
 
 INSERT INTO vto_order_fills(fill_id, account_id, order_id, quantity, price, fee_usd, liquidity, filled_at)
