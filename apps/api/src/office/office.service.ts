@@ -23,6 +23,10 @@ export class OfficeService implements OnModuleInit {
   private readonly markPrices = new Map<string, number>();
   private readonly startedAt = Date.now();
   constructor(private readonly persistence: PersistenceService, private readonly eventRepository: EventsRepository) {}
+  private assertSupportedAccount(accountId: string): void {
+    if (accountId !== 'default-paper') throw new Error('This account is not enabled for portfolio or risk operations. Account-scoped office state is not yet available.');
+  }
+
   async onModuleInit(): Promise<void> {
     const ledger = await this.persistence.load<OfficeLedgerState>('office.ledger');
     if (ledger) {
@@ -72,8 +76,9 @@ export class OfficeService implements OnModuleInit {
   private persistEvents(): void {
     if (!this.eventRepository.isEnabled()) void this.persistence.save('office.events', this.events).catch(error => console.error('VTO event persistence failed', error));
   }
-  isKillSwitchActive(): boolean { return this.killSwitchActive; }
-  async activateKillSwitch(): Promise<void> {
+  isKillSwitchActive(accountId = 'default-paper'): boolean { this.assertSupportedAccount(accountId); return this.killSwitchActive; }
+  async activateKillSwitch(accountId = 'default-paper'): Promise<void> {
+    this.assertSupportedAccount(accountId);
     if (this.persistence.isEnabled()) {
       await this.persistence.transaction(async client => {
         await client.query('UPDATE vto_account_balances SET kill_switch_active=TRUE, version=version+1, updated_at=NOW() WHERE account_id=$1', ['default-paper']);
@@ -84,7 +89,8 @@ export class OfficeService implements OnModuleInit {
     void this.persistLedger().catch(error => console.error('VTO ledger persistence failed', error));
     this.addEvent('KILL_SWITCH', 'Global paper-trading kill switch activated. New orders blocked.');
   }
-  async resumePaperTrading(): Promise<void> {
+  async resumePaperTrading(accountId = 'default-paper'): Promise<void> {
+    this.assertSupportedAccount(accountId);
     if (this.persistence.isEnabled()) {
       await this.persistence.transaction(async client => {
         await client.query('UPDATE vto_account_balances SET kill_switch_active=FALSE, version=version+1, updated_at=NOW() WHERE account_id=$1', ['default-paper']);
@@ -94,20 +100,23 @@ export class OfficeService implements OnModuleInit {
     void this.persistLedger().catch(error => console.error('VTO ledger persistence failed', error));
     this.addEvent('SYSTEM_RESUME', 'Paper trading resumed by operator.');
   }
-  addEvent(type: string, message: string, agentId?: string): OfficeEvent {
+  addEvent(type: string, message: string, agentId?: string, accountId = 'default-paper'): OfficeEvent {
+    this.assertSupportedAccount(accountId);
     const event: OfficeEvent = { id: randomUUID(), type, message, agentId, timestamp: new Date().toISOString(), source: 'PAPER_ENGINE', mode: 'PAPER' };
     this.events.unshift(event);
     if (this.events.length > 250) this.events.length = 250;
     this.persistEvents();
-    if (this.eventRepository.isEnabled()) void this.eventRepository.append('default-paper',event).catch(error => console.error('VTO normalized event append failed',error));
+    if (this.eventRepository.isEnabled()) void this.eventRepository.append(accountId,event).catch(error => console.error('VTO normalized event append failed',error));
     return event;
   }
   async listEvents(accountId = 'default-paper'): Promise<OfficeEvent[]> {
+    this.assertSupportedAccount(accountId);
     if (this.eventRepository.isEnabled()) return this.eventRepository.list(accountId,100);
     return accountId === 'default-paper' ? this.events.slice(0,100) : [];
   }
   updateMarkPrice(symbol: string, price: number): void { if (Number.isFinite(price) && price > 0) this.markPrices.set(symbol, price); }
-  getPositions(): PortfolioPosition[] {
+  getPositions(accountId = 'default-paper'): PortfolioPosition[] {
+    this.assertSupportedAccount(accountId);
     return [...this.positions.entries()].filter(([, quantity]) => quantity !== 0).map(([key, quantity]) => {
       const [owner, symbol] = key.split('::'); const agentId = owner === 'manual' ? undefined : owner;
       const averageEntryPrice = this.averageEntry.get(key) ?? 0; const markPrice = this.markPrices.get(symbol) ?? averageEntryPrice;
@@ -116,8 +125,9 @@ export class OfficeService implements OnModuleInit {
         unrealizedPnlUsd: Math.round(quantity * (markPrice - averageEntryPrice) * 100) / 100 };
     });
   }
-  getPortfolio(): PortfolioSnapshot {
-    const positions = this.getPositions(); const marketValue = positions.reduce((sum, position) => sum + position.marketValueUsd, 0);
+  getPortfolio(accountId = 'default-paper'): PortfolioSnapshot {
+    this.assertSupportedAccount(accountId);
+    const positions = this.getPositions(accountId); const marketValue = positions.reduce((sum, position) => sum + position.marketValueUsd, 0);
     const unrealizedPnl = positions.reduce((sum, position) => sum + position.unrealizedPnlUsd, 0);
     return { mode: 'PAPER', currency: 'USD', startingCash: PAPER_STARTING_CASH_USD,
       cash: Math.round(this.cash * 100) / 100, equity: Math.round((this.cash + marketValue) * 100) / 100,
@@ -125,13 +135,15 @@ export class OfficeService implements OnModuleInit {
       fees: Math.round(this.fees * 100) / 100, openPositions: positions.length, ordersToday: this.ordersToday,
       dailyLossLimitUsd: PAPER_DAILY_LOSS_LIMIT_USD, positions };
   }
-  heldQuantity(symbol: string, agentId?: string): number {
+  heldQuantity(symbol: string, agentId?: string, accountId = 'default-paper'): number {
+    this.assertSupportedAccount(accountId);
     if (agentId) return this.positions.get(`${agentId}::${symbol}`) ?? 0;
     return [...this.positions.entries()].filter(([key]) => key.endsWith(`::${symbol}`)).reduce((sum, [, qty]) => sum + qty, 0);
   }
-  heldManualQuantity(symbol: string): number { return this.positions.get(`manual::${symbol}`) ?? 0; }
-  averageEntryPriceFor(symbol: string, agentId?: string): number { return this.averageEntry.get(`${agentId ?? 'manual'}::${symbol}`) ?? 0; }
-  private applyFillToMemory(symbol: string, agentId: string | undefined, side: 'BUY' | 'SELL', quantity: number, price: number, fee: number, countOrder = true): void {
+  heldManualQuantity(symbol: string, accountId = 'default-paper'): number { this.assertSupportedAccount(accountId); return this.positions.get(`manual::${symbol}`) ?? 0; }
+  averageEntryPriceFor(symbol: string, agentId?: string, accountId = 'default-paper'): number { this.assertSupportedAccount(accountId); return this.averageEntry.get(`${agentId ?? 'manual'}::${symbol}`) ?? 0; }
+  private applyFillToMemory(symbol: string, agentId: string | undefined, side: 'BUY' | 'SELL', quantity: number, price: number, fee: number, countOrder = true, accountId = 'default-paper'): void {
+    this.assertSupportedAccount(accountId);
     const key = `${agentId ?? 'manual'}::${symbol}`; const current = this.positions.get(key) ?? 0; const gross = Math.round(quantity * price * 100) / 100;
     if (side === 'BUY') {
       const nextQty = current + quantity; const oldCost = current * (this.averageEntry.get(key) ?? price);
@@ -144,13 +156,15 @@ export class OfficeService implements OnModuleInit {
     }
     this.fees += fee; if (countOrder) this.ordersToday += 1;
   }
-  recordCommittedPendingOrder(): void { this.ordersToday += 1; }
-  recordFill(symbol: string, agentId: string | undefined, side: 'BUY' | 'SELL', quantity: number, price: number, fee: number): void {
-    this.applyFillToMemory(symbol, agentId, side, quantity, price, fee);
+  recordCommittedPendingOrder(accountId = 'default-paper'): void { this.assertSupportedAccount(accountId); this.ordersToday += 1; }
+  recordFill(symbol: string, agentId: string | undefined, side: 'BUY' | 'SELL', quantity: number, price: number, fee: number, accountId = 'default-paper'): void {
+    this.assertSupportedAccount(accountId);
+    this.applyFillToMemory(symbol, agentId, side, quantity, price, fee, true, accountId);
     void this.persistLedger().catch(error => console.error('VTO ledger persistence failed', error));
   }
-  recordCommittedFill(symbol: string, agentId: string | undefined, side: 'BUY' | 'SELL', quantity: number, price: number, fee: number, countOrder = true): void {
-    this.applyFillToMemory(symbol, agentId, side, quantity, price, fee, countOrder);
+  recordCommittedFill(symbol: string, agentId: string | undefined, side: 'BUY' | 'SELL', quantity: number, price: number, fee: number, countOrder = true, accountId = 'default-paper'): void {
+    this.assertSupportedAccount(accountId);
+    this.applyFillToMemory(symbol, agentId, side, quantity, price, fee, countOrder, accountId);
   }
   getUptimeSeconds(): number { return Math.floor((Date.now() - this.startedAt) / 1000); }
 }
