@@ -32,8 +32,8 @@ export class OfficeService implements OnModuleInit {
     } else await this.persistLedger();
     if (this.persistence.isEnabled()) {
       const normalized = await this.persistence.transaction(async client => {
-        const balance = await client.query<{cash_usd:string;fees_usd:string;realized_pnl_usd:string;orders_today:number}>(
-          'SELECT cash_usd::text, fees_usd::text, realized_pnl_usd::text, orders_today FROM vto_account_balances WHERE account_id=$1',
+        const balance = await client.query<{cash_usd:string;fees_usd:string;realized_pnl_usd:string;orders_today:number;kill_switch_active:boolean}>(
+          'SELECT cash_usd::text, fees_usd::text, realized_pnl_usd::text, orders_today, kill_switch_active FROM vto_account_balances WHERE account_id=$1',
           ['default-paper'],
         );
         const positions = await client.query<{owner_key:string;symbol:string;quantity:string;average_entry_price:string}>(
@@ -47,6 +47,7 @@ export class OfficeService implements OnModuleInit {
         this.fees = Number(normalized.balance.fees_usd);
         this.realizedPnl = Number(normalized.balance.realized_pnl_usd);
         this.ordersToday = normalized.balance.orders_today;
+        this.killSwitchActive = normalized.balance.kill_switch_active;
         this.positions.clear(); this.averageEntry.clear();
         for (const row of normalized.positions) {
           const key = row.owner_key + '::' + row.symbol;
@@ -65,12 +66,24 @@ export class OfficeService implements OnModuleInit {
   private persistLedger(): Promise<void> { return this.persistence.save('office.ledger', this.ledgerSnapshot()); }
   private persistEvents(): void { void this.persistence.save('office.events', this.events).catch(error => console.error('VTO event persistence failed', error)); }
   isKillSwitchActive(): boolean { return this.killSwitchActive; }
-  activateKillSwitch(): void {
-    this.killSwitchActive = true; void this.persistLedger().catch(error => console.error('VTO ledger persistence failed', error));
+  async activateKillSwitch(): Promise<void> {
+    if (this.persistence.isEnabled()) {
+      await this.persistence.transaction(async client => {
+        await client.query('UPDATE vto_account_balances SET kill_switch_active=TRUE, version=version+1, updated_at=NOW() WHERE account_id=$1', ['default-paper']);
+      });
+    }
+    this.killSwitchActive = true;
+    void this.persistLedger().catch(error => console.error('VTO ledger persistence failed', error));
     this.addEvent('KILL_SWITCH', 'Global paper-trading kill switch activated. New orders blocked.');
   }
-  resumePaperTrading(): void {
-    this.killSwitchActive = false; void this.persistLedger().catch(error => console.error('VTO ledger persistence failed', error));
+  async resumePaperTrading(): Promise<void> {
+    if (this.persistence.isEnabled()) {
+      await this.persistence.transaction(async client => {
+        await client.query('UPDATE vto_account_balances SET kill_switch_active=FALSE, version=version+1, updated_at=NOW() WHERE account_id=$1', ['default-paper']);
+      });
+    }
+    this.killSwitchActive = false;
+    void this.persistLedger().catch(error => console.error('VTO ledger persistence failed', error));
     this.addEvent('SYSTEM_RESUME', 'Paper trading resumed by operator.');
   }
   addEvent(type: string, message: string, agentId?: string): OfficeEvent {
