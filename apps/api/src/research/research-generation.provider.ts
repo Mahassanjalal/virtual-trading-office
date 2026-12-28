@@ -107,11 +107,13 @@ export class ResearchGenerationProvider {
     try { raw = JSON.parse(content); }
     catch { throw new ResearchProviderError('INVALID_MODEL_JSON', 'Research model output was not valid JSON.'); }
     const draft = validateDraft(raw, input.evidenceUrls.length);
+    const hasUsage = typeof payload.usage?.prompt_tokens === 'number' && Number.isInteger(payload.usage.prompt_tokens) && payload.usage.prompt_tokens >= 0
+      && typeof payload.usage?.completion_tokens === 'number' && Number.isInteger(payload.usage.completion_tokens) && payload.usage.completion_tokens >= 0;
     const inputTokens = nonNegativeInteger(payload.usage?.prompt_tokens);
     const outputTokens = nonNegativeInteger(payload.usage?.completion_tokens);
     const inputRate = parseRate(process.env.VTO_RESEARCH_INPUT_USD_PER_1M);
     const outputRate = parseRate(process.env.VTO_RESEARCH_OUTPUT_USD_PER_1M);
-    const estimatedCostUsd = inputRate === null || outputRate === null ? null
+    const estimatedCostUsd = !hasUsage || inputRate === null || outputRate === null ? null
       : Math.round(((inputTokens * inputRate + outputTokens * outputRate) / 1_000_000) * 1e8) / 1e8;
     return {
       draft, provider: 'openai-compatible', model, promptVersion: 'research-proposal-v1',
