@@ -26,15 +26,26 @@ async function get<T>(path: string): Promise<T> {
   if (!response.ok) throw new Error(`VTO API ${response.status} ${response.statusText}`);
   return response.json() as Promise<T>;
 }
-async function post<T = void>(path: string): Promise<T> {
+async function post<T>(path: string): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, { method: 'POST' });
   if (!response.ok) throw new Error(`VTO API ${response.status} ${response.statusText}`);
+  return response.json() as Promise<T>;
+}
+async function patch<T>(path: string, body: unknown): Promise<T> {
+  const response = await fetch(`${API_BASE}${path}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!response.ok) throw new Error(`VTO API ${response.status} ${response.statusText}`);
+  return response.json() as Promise<T>;
 }
 export const vtoApi = {
   health: () => get<ApiHealth>('/health'),
-  killSwitch: () => post('/risk/kill-switch'),
-  resume: () => post('/risk/resume'),
+  killSwitch: () => post<{ active: true; message: string }>('/risk/kill-switch'),
+  resume: () => post<{ active: false; message: string }>('/risk/resume'),
   agents: () => get<ApiAgent[]>('/agents'),
   portfolio: () => get<ApiPortfolio>('/portfolio'),
-  events: () => get<ApiEvent[]>('/events'),\n  market: () => get<ApiMarketSnapshot>('/market'),\n  automation: () => get<ApiAutomationStatus>('/automation/status'),\n  startAutomation: () => post<ApiAutomationStatus>('/automation/start'),\n  stopAutomation: () => post<ApiAutomationStatus>('/automation/stop'),\n  setAgentStatus: (id: string, status: ApiAgent['status']) => patch<ApiAgent>(`/agents/${id}/status`, { status }),
+  events: () => get<ApiEvent[]>('/events'),
+  market: () => get<ApiMarketSnapshot>('/market'),
+  automation: () => get<ApiAutomationStatus>('/automation/status'),
+  startAutomation: () => post<ApiAutomationStatus>('/automation/start'),
+  stopAutomation: () => post<ApiAutomationStatus>('/automation/stop'),
+  setAgentStatus: (id: string, status: ApiAgent['status']) => patch<ApiAgent>(`/agents/${id}/status`, { status }),
 };
