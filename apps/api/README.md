@@ -6,7 +6,7 @@ NestJS modular API. The current implementation is paper-only and uses seeded age
 From repository root:
 ```bash
 pnpm install
-pnpm --filter @vto/api dev
+pnpm dev:api
 ```
 API defaults to http://localhost:3000/api/v1. The web dev server defaults to http://localhost:5173. Set `WEB_ORIGIN` and `API_PORT` in your local environment if needed.
 
