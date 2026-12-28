@@ -69,7 +69,7 @@ export default function App(){
  const equity=portfolio?.equity??10381.21;
  const returnPct=portfolio?((portfolio.equity-portfolio.startingCash)/portfolio.startingCash)*100:3.81;
  const runningCount=apiOnline?traders.filter(t=>t.status==='ACTIVE').length:5;
- async function togglePause(){if(apiOnline){try{const url='http://localhost:3000/api/v1/risk/'+(paused?'resume':'kill-switch');const response=await fetch(url,{method:'POST'});if(response.ok){const health=await vtoApi.health();setApiHealth(health);}}catch{setLocalPaused(!localPaused);}}else setLocalPaused(!localPaused);}
+ async function togglePause(){if(apiOnline){try{if(paused)await vtoApi.resume();else await vtoApi.killSwitch();const health=await vtoApi.health();setApiHealth(health);}catch{setLocalPaused(!localPaused);}}else setLocalPaused(!localPaused);}
  return <main className="app-shell">
   <header className="topbar"><div className="brand"><div className="brand-mark"><Activity size={18}/></div><div><strong>Virtual Trading Office</strong><span>v0.2.0 · PAPER / SYNTHETIC DEMO</span></div></div><div className="live-state"><i style={{background:apiOnline?'#48d6a3':'#f7c35d'}}/> {apiOnline?'API connected · Paper mode':'Local demo · API offline'} <b>· No real orders</b></div><div className="top-profit"><span>{apiOnline?'Paper net P&L':'Demo P&L'}</span><strong className={totalPnl>=0?'positive':'negative'}>{totalPnl>=0?'+':''}${totalPnl.toFixed(2)}</strong><small>{apiOnline?'API ACCOUNT':'SYNTHETIC ONLY'}</small></div></header>
   <section className="metrics">
