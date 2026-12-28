@@ -7,12 +7,12 @@ export class OfficeController {
   constructor(private readonly office: OfficeService) {}
   @Get('portfolio') getPortfolio(): PortfolioSnapshot { return this.office.getPortfolio(); }
   @Get('events') getEvents(): OfficeEvent[] { return this.office.listEvents(); }
-  @Post('risk/kill-switch') killSwitch(): { active: true; message: string } {
-    this.office.activateKillSwitch();
+  @Post('risk/kill-switch') async killSwitch(): Promise<{ active: true; message: string }> {
+    await this.office.activateKillSwitch();
     return { active: true, message: 'Paper order submission blocked until operator resumes.' };
   }
-  @Post('risk/resume') resume(): { active: false; message: string } {
-    this.office.resumePaperTrading();
+  @Post('risk/resume') async resume(): Promise<{ active: false; message: string }> {
+    await this.office.resumePaperTrading();
     return { active: false, message: 'Paper mode resumed. Live trading remains disabled.' };
   }
 }
