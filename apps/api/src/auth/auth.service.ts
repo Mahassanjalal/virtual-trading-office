@@ -78,6 +78,8 @@ export class AuthService implements OnModuleInit {
         'INSERT INTO vto_sessions(session_id,user_id,token_hash,expires_at) VALUES($1,$2,$3,$4)',
         [randomUUID(), user.user_id, tokenHash, expiresAt],
       );
+      await client.query('UPDATE vto_users SET last_login_at=NOW(),updated_at=NOW() WHERE user_id=$1',[user.user_id]);
+      await client.query('DELETE FROM vto_sessions WHERE expires_at < NOW() OR revoked_at < NOW() - INTERVAL \'30 days\'');
       await client.query(
         `INSERT INTO vto_audit_logs(audit_id,account_id,actor_user_id,action,resource_type,resource_id,details)
          VALUES($1,$2,$3,'AUTH_LOGIN','SESSION',$4,'{}'::jsonb)`,
