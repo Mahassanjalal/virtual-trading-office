@@ -2,12 +2,14 @@ import 'reflect-metadata';
 import { describe, expect, it } from 'vitest';
 import { AgentsService } from '../agents/agents.service';
 import { OfficeService } from '../office/office.service';
+import { PersistenceService } from '../persistence/persistence.service';
 import { OrdersService } from './orders.service';
 
 function setup() {
-  const agents = new AgentsService();
-  const office = new OfficeService();
-  const orders = new OrdersService(agents, office);
+  const persistence = { load: async () => null, save: async () => undefined } as unknown as PersistenceService;
+  const agents = new AgentsService(persistence);
+  const office = new OfficeService(persistence);
+  const orders = new OrdersService(agents, office, persistence);
   return { agents, office, orders };
 }
 const proposal = { agentId: 'agent-01', symbol: 'BTC/USD', side: 'BUY' as const, quantity: 0.001, limitPrice: 50000, idempotencyKey: 'd2bb4db0-53d8-4d18-97a6-6ab4cb22f12e' };
@@ -21,6 +23,7 @@ describe('paper order lifecycle', () => {
     expect(order.risk.approved).toBe(true);
     expect(order.feesUsd).toBe(0.05);
     expect(office.heldQuantity('BTC/USD')).toBe(0.001);
+    expect(office.heldQuantity('BTC/USD', 'agent-01')).toBe(0.001);
     expect(office.getPortfolio().ordersToday).toBe(1);
   });
   it('returns the original order for a repeated idempotency key', () => {
