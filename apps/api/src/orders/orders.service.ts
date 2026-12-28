@@ -64,8 +64,8 @@ export class OrdersService implements OnModuleInit {
       if (agent.symbol !== proposal.symbol) throw new BadRequestException('Order symbol does not match the agent watch symbol');
     }
     const sellableQuantity = proposal.agentId
-      ? this.office.heldQuantity(proposal.symbol, proposal.agentId)
-      : this.office.heldManualQuantity(proposal.symbol);
+      ? this.office.heldQuantity(proposal.symbol, proposal.agentId, accountId)
+      : this.office.heldManualQuantity(proposal.symbol, accountId);
     if (proposal.side === 'SELL' && sellableQuantity < proposal.quantity) {
       throw new BadRequestException('Paper account does not hold enough units to sell; short selling is disabled');
     }
@@ -74,10 +74,10 @@ export class OrdersService implements OnModuleInit {
     const fillPrice = execution.fillPrice;
     const executionProposal = { ...proposal, limitPrice: fillPrice };
     const notional = execution.notionalUsd;
-    const snapshot = this.office.getPortfolio();
+    const snapshot = this.office.getPortfolio(accountId);
     const dailyLossUsd = Math.max(0, snapshot.startingCash - snapshot.equity);
     const risk = evaluatePaperOrder(executionProposal, {
-      killSwitchActive: this.office.isKillSwitchActive(),
+      killSwitchActive: this.office.isKillSwitchActive(accountId),
       liveTradingEnabled: false,
       ordersToday: snapshot.ordersToday,
       dailyLossUsd,
@@ -95,10 +95,10 @@ export class OrdersService implements OnModuleInit {
       const result = await this.tradingRepository.submitPendingOrder({ accountId, proposal, risk, agent });
       this.orders.unshift(result);
       this.idempotency.set(proposal.idempotencyKey, result);
-      if (result.status === 'PENDING') this.office.recordCommittedPendingOrder();
+      if (result.status === 'PENDING') this.office.recordCommittedPendingOrder(accountId);
       this.office.addEvent(result.status === 'PENDING' ? 'PAPER_ORDER_PENDING' : 'ORDER_REJECTED',
         result.status === 'PENDING' ? `Resting ${proposal.side} limit order queued for paper execution at ${proposal.limitPrice}.` : `Resting paper order rejected: ${result.risk.reasons.join(', ')}`,
-        proposal.agentId);
+        proposal.agentId, accountId);
       return result;
     }
 
@@ -110,10 +110,10 @@ export class OrdersService implements OnModuleInit {
       const order = result.order;
       if (result.committed) {
         if (order.status === 'FILLED' && order.fillPrice !== null) {
-          this.office.recordCommittedFill(proposal.symbol, proposal.agentId, proposal.side, proposal.quantity, order.fillPrice, order.feesUsd);
+          this.office.recordCommittedFill(proposal.symbol, proposal.agentId, proposal.side, proposal.quantity, order.fillPrice, order.feesUsd, true, accountId);
           this.office.addEvent('PAPER_FILL', `${proposal.side} ${proposal.quantity} ${proposal.symbol} filled in simulation at ${order.fillPrice.toFixed(2)} (reference ${proposal.limitPrice.toFixed(2)}). Fee ${order.feesUsd} USD.`, proposal.agentId);
         } else {
-          this.office.addEvent('ORDER_REJECTED', `Paper order rejected: ${order.risk.reasons.join(', ')}`, proposal.agentId);
+          this.office.addEvent('ORDER_REJECTED', `Paper order rejected: ${order.risk.reasons.join(', ')}`, proposal.agentId, accountId);
         }
       }
       this.orders.unshift(order);
@@ -124,15 +124,15 @@ export class OrdersService implements OnModuleInit {
     if (!risk.approved) {
       const rejected: PaperOrder = { id: randomUUID(), proposal, status: 'REJECTED', mode: 'PAPER', notionalUsd: notional, feesUsd: 0, fillPrice: null, risk, createdAt: new Date().toISOString() };
       this.orders.unshift(rejected); this.idempotency.set(proposal.idempotencyKey, rejected);
-      this.office.addEvent('ORDER_REJECTED', `Paper order rejected: ${risk.reasons.join(', ')}`, proposal.agentId);
+      this.office.addEvent('ORDER_REJECTED', `Paper order rejected: ${risk.reasons.join(', ')}`, proposal.agentId, accountId);
       void this.persist().catch(error => console.error('VTO order persistence failed', error));
       return rejected;
     }
     const fee = execution.feeUsd;
-    this.office.recordFill(proposal.symbol, proposal.agentId, proposal.side, proposal.quantity, fillPrice, fee);
+    this.office.recordFill(proposal.symbol, proposal.agentId, proposal.side, proposal.quantity, fillPrice, fee, accountId);
     const filled: PaperOrder = { id: randomUUID(), proposal, status: 'FILLED', mode: 'PAPER', notionalUsd: notional, feesUsd: fee, fillPrice, risk, createdAt: new Date().toISOString() };
     this.orders.unshift(filled); this.idempotency.set(proposal.idempotencyKey, filled);
-    this.office.addEvent('PAPER_FILL', `${proposal.side} ${proposal.quantity} ${proposal.symbol} filled in simulation at ${fillPrice.toFixed(2)} (reference ${proposal.limitPrice.toFixed(2)}). Fee ${fee} USD.`, proposal.agentId);
+    this.office.addEvent('PAPER_FILL', `${proposal.side} ${proposal.quantity} ${proposal.symbol} filled in simulation at ${fillPrice.toFixed(2)} (reference ${proposal.limitPrice.toFixed(2)}). Fee ${fee} USD.`, proposal.agentId, accountId);
     void this.persist().catch(error => console.error('VTO order persistence failed', error));
     return filled;
   }
@@ -156,8 +156,8 @@ export class OrdersService implements OnModuleInit {
     const index = this.orders.findIndex(item => item.id === orderId);
     if (index >= 0) this.orders[index] = updated; else this.orders.unshift(updated);
     this.idempotency.set(updated.proposal.idempotencyKey, updated);
-    this.office.recordCommittedFill(updated.proposal.symbol, updated.proposal.agentId, updated.proposal.side, quantity, execution.fillPrice, execution.feeUsd, false);
-    this.office.addEvent('PAPER_PARTIAL_FILL', `${updated.proposal.side} ${quantity} ${updated.proposal.symbol} simulated at ${execution.fillPrice}; order state ${updated.status}.`, updated.proposal.agentId);
+    this.office.recordCommittedFill(updated.proposal.symbol, updated.proposal.agentId, updated.proposal.side, quantity, execution.fillPrice, execution.feeUsd, false, accountId);
+    this.office.addEvent('PAPER_PARTIAL_FILL', `${updated.proposal.side} ${quantity} ${updated.proposal.symbol} simulated at ${execution.fillPrice}; order state ${updated.status}.`, updated.proposal.agentId, accountId);
     return updated;
   }
 
@@ -170,7 +170,7 @@ export class OrdersService implements OnModuleInit {
     const index = this.orders.findIndex(item => item.id === orderId);
     if (index >= 0) this.orders[index] = updated; else this.orders.unshift(updated);
     this.idempotency.set(updated.proposal.idempotencyKey, updated);
-    this.office.addEvent('PAPER_ORDER_CANCELLED', `Paper order ${orderId} cancelled.`, updated.proposal.agentId);
+    this.office.addEvent('PAPER_ORDER_CANCELLED', `Paper order ${orderId} cancelled.`, updated.proposal.agentId, accountId);
     return updated;
   }
 
