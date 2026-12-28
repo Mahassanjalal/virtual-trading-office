@@ -17,6 +17,7 @@ describe('ResearchService',()=>{
     const statements:string[]=[];
     const query=async(sql:string)=>{
       statements.push(sql);
+      if(sql.includes('SELECT COUNT(*) FILTER')) return {rows:[{daily_count:'0',in_flight_count:'0'}]};
       if(sql.includes('INSERT INTO vto_strategy_proposals')) return {rows:[{
         proposal_id:'proposal-1',strategy_name:'Conservative trend',symbol:'BTC/USD',timeframe:'1h',
         parameters:{lookback:20},thesis:'A testable trend hypothesis requiring independent evaluation.',
@@ -53,7 +54,7 @@ describe('ResearchService',()=>{
 
   it('records failed generation attempts without creating a strategy proposal',async()=>{
     const statements:string[]=[];
-    const query=async(sql:string)=>{statements.push(sql);return {rows:[]};};
+    const query=async(sql:string)=>{statements.push(sql);if(sql.includes('SELECT COUNT(*) FILTER'))return {rows:[{daily_count:'0',in_flight_count:'0'}]};return {rows:[]};};
     const persistence={
       isEnabled:()=>true,
       transaction:async(work:(client:PoolClient)=>Promise<unknown>)=>work({query} as unknown as PoolClient),
