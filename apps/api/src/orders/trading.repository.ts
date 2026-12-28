@@ -69,6 +69,36 @@ export class TradingRepository {
     });
   }
 
+  async reconcileAllOrderStates(): Promise<void> {
+    if (!this.isEnabled()) return;
+    await this.persistence.transaction(async client => {
+      await client.query(
+        `WITH fill_totals AS (
+           SELECT account_id,order_id,SUM(quantity) AS filled_quantity,
+             SUM(quantity*price)/NULLIF(SUM(quantity),0) AS average_fill_price,
+             SUM(fee_usd) AS fees_usd
+           FROM vto_order_fills GROUP BY account_id,order_id
+         )
+         UPDATE vto_orders o SET
+           filled_quantity=f.filled_quantity,
+           average_fill_price=f.average_fill_price,
+           fill_price=f.average_fill_price,
+           fees_usd=f.fees_usd,
+           status=CASE
+             WHEN o.status IN ('CANCELLED','REJECTED') THEN o.status
+             WHEN f.filled_quantity >= o.quantity THEN 'FILLED'
+             ELSE 'PARTIALLY_FILLED'
+           END,
+           updated_at=NOW()
+         FROM fill_totals f
+         WHERE o.account_id=f.account_id AND o.order_id=f.order_id
+           AND (o.filled_quantity IS DISTINCT FROM f.filled_quantity
+             OR o.average_fill_price IS DISTINCT FROM f.average_fill_price
+             OR o.fees_usd IS DISTINCT FROM f.fees_usd)`,
+      );
+    });
+  }
+
   async listOrders(limit = 100, accountId = 'default-paper'): Promise<PaperOrder[]> {
     if (!this.isEnabled()) return [];
     const rows = await this.persistence.transaction(async client => {
