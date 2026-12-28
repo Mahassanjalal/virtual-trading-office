@@ -1,0 +1,11 @@
+import {useEffect,useMemo,useState} from 'react';
+import {Activity} from 'lucide-react';
+import {vtoApi,type ApiMarketTick} from './api';
+const SYMBOLS=['BTC/USD','ETH/USD','SOL/USD'];
+export default function MarketChart(){
+ const [symbol,setSymbol]=useState(SYMBOLS[0]),[ticks,setTicks]=useState<ApiMarketTick[]>([]),[error,setError]=useState<string|null>(null);
+ useEffect(()=>{let active=true;const refresh=async()=>{try{const rows=await vtoApi.marketHistory(symbol,120);if(active){setTicks(rows);setError(null);}}catch(e){if(active)setError(e instanceof Error?e.message:'Unable to load market history');}};void refresh();const timer=window.setInterval(()=>void refresh(),5000);return()=>{active=false;window.clearInterval(timer);};},[symbol]);
+ const path=useMemo(()=>{if(ticks.length<2)return'';const values=ticks.map(t=>t.price),min=Math.min(...values),max=Math.max(...values),range=max-min||Math.max(max*.0001,.01);return values.map((v,i)=>`${i?'L':'M'} ${(i/(values.length-1)*1000).toFixed(1)} ${(150-(v-min)/range*130).toFixed(1)}`).join(' ');},[ticks]);
+ const latest=ticks[ticks.length-1];
+ return <section className="market-chart"><div className="market-chart-heading"><div><strong><Activity size={14}/> Live market chart</strong><span>Public market prices · paper execution only</span></div><select aria-label="Market symbol" value={symbol} onChange={e=>setSymbol(e.target.value)}>{SYMBOLS.map(s=><option key={s}>{s}</option>)}</select></div><div className="market-chart-meta"><strong>{latest?latest.price.toLocaleString('en-US',{style:'currency',currency:'USD'}):'Waiting for market feed…'}</strong><span>{latest?`Updated ${new Date(latest.timestamp).toLocaleTimeString()}`:'No ticks received'}</span></div><div className="market-chart-plot">{path?<svg viewBox="0 0 1000 170" role="img" aria-label={`${symbol} recent price history`} preserveAspectRatio="none"><path d="M 0 155 H 1000 M 0 90 H 1000 M 0 25 H 1000" className="chart-grid"/><path d={path} className="chart-line"/></svg>:<div className="chart-empty">{error??'Chart appears when market updates arrive.'}</div>}</div><div className="market-chart-footer"><span>{ticks.length} recent ticks</span><span>{error?`Feed issue: ${error}`:'Refreshes every 5 seconds'}</span></div></section>;
+}
