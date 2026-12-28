@@ -4,7 +4,9 @@ import { runBacktest, type BacktestCandle, type BacktestOptions } from '@vto/tra
 import { PersistenceService } from '../persistence/persistence.service';
 import type { RunBacktestDto } from './backtest.dto';
 
-export interface BacktestRunResponse extends ReturnType<typeof runBacktest> { runId: string; createdAt: string; }\n\nexport interface SavedBacktestRun {
+export interface BacktestRunResponse extends ReturnType<typeof runBacktest> { runId: string; createdAt: string; }
+
+export interface SavedBacktestRun {
   id: string;
   strategy: string;
   candleCount: number;

@@ -18,8 +18,8 @@ describe('saved backtest runs', () => {
     const service = new BacktestsService(persistence);
     const first = await service.run({ strategy: 'Trend following', candles, options: { startingCashUsd: 10000 } });
     expect(first.runId).toBeTruthy();
-    expect(first.candleCount).toBe(40);
-    expect(service.list()[0].id).toBe(first.id);
+    expect(first.candles).toBe(40);
+    expect(service.list()[0].id).toBe(first.runId);
     expect(saved).toEqual(service.list());
   });
 
