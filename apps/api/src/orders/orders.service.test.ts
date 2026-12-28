@@ -1,15 +1,17 @@
 import 'reflect-metadata';
 import { describe, expect, it } from 'vitest';
 import { AgentsService } from '../agents/agents.service';
+import { AgentsRepository } from '../agents/agents.repository';
 import { OfficeService } from '../office/office.service';
+import { EventsRepository } from '../office/events.repository';
 import { PersistenceService } from '../persistence/persistence.service';
 import { OrdersService } from './orders.service';
 import { TradingRepository } from './trading.repository';
 
 function setup() {
   const persistence = { load: async () => null, save: async () => undefined, isEnabled: () => false } as unknown as PersistenceService;
-  const agents = new AgentsService(persistence);
-  const office = new OfficeService(persistence);
+  const agents = new AgentsService(persistence, new AgentsRepository(persistence));
+  const office = new OfficeService(persistence, new EventsRepository(persistence));
   const repository = new TradingRepository(persistence);
   const orders = new OrdersService(agents, office, persistence, repository);
   return { agents, office, orders };
@@ -61,7 +63,7 @@ describe('paper order lifecycle', () => {
   });
   it('rejects orders from non-active agents', async () => {
     const { orders, agents } = setup();
-    agents.setStatus('agent-01', 'PAUSED');
+    await agents.setStatus('agent-01', 'PAUSED');
     await expect(orders.submit(proposal)).rejects.toThrow(/ACTIVE agent/);
   });
 });
