@@ -1,3 +1,4 @@
+import 'reflect-metadata';
 import { describe, expect, it } from 'vitest';
 import { ResearchService } from './research.service';
 import { PersistenceService } from '../persistence/persistence.service';

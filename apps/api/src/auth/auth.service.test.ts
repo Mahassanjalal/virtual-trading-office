@@ -1,3 +1,4 @@
+import 'reflect-metadata';
 import { describe, expect, it, vi } from 'vitest';
 import { AuthService } from './auth.service';
 import { PersistenceService } from '../persistence/persistence.service';
