@@ -7,6 +7,6 @@ export class MarketController {
   constructor(private readonly market: MarketDataService) {}
   @Get() snapshot(): MarketSnapshot { return this.market.getSnapshot(); }
   @Get(':symbol/history') history(@Param('symbol') symbol: string, @Query('limit') limit?: string): MarketTick[] {
-    return this.market.getHistory(symbol.replace('-', '/'), Number(limit ?? 100));
+    const parsed = Number(limit ?? 100);\n    const safeLimit = Number.isFinite(parsed) ? Math.trunc(parsed) : 100;\n    return this.market.getHistory(symbol.replace('-', '/'), safeLimit);
   }
 }
