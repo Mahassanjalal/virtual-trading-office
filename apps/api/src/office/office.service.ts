@@ -121,15 +121,15 @@ export class OfficeService implements OnModuleInit {
   heldManualQuantity(symbol: string): number { return this.positions.get(`manual::${symbol}`) ?? 0; }
   averageEntryPriceFor(symbol: string, agentId?: string): number { return this.averageEntry.get(`${agentId ?? 'manual'}::${symbol}`) ?? 0; }
   private applyFillToMemory(symbol: string, agentId: string | undefined, side: 'BUY' | 'SELL', quantity: number, price: number, fee: number, countOrder = true): void {
-    const key = `${agentId ?? 'manual'}::${symbol}`; const current = this.positions.get(key) ?? 0;
+    const key = `${agentId ?? 'manual'}::${symbol}`; const current = this.positions.get(key) ?? 0; const gross = Math.round(quantity * price * 100) / 100;
     if (side === 'BUY') {
       const nextQty = current + quantity; const oldCost = current * (this.averageEntry.get(key) ?? price);
-      this.averageEntry.set(key, (oldCost + quantity * price) / nextQty); this.positions.set(key, nextQty); this.cash -= quantity * price + fee;
+      this.averageEntry.set(key, (oldCost + quantity * price) / nextQty); this.positions.set(key, nextQty); this.cash -= gross + fee;
     } else {
       this.realizedPnl += (price - (this.averageEntry.get(key) ?? price)) * quantity - fee;
       const remaining = current - quantity;
       if (remaining <= 1e-9) { this.positions.delete(key); this.averageEntry.delete(key); } else this.positions.set(key, remaining);
-      this.cash += quantity * price - fee;
+      this.cash += gross - fee;
     }
     this.fees += fee; if (countOrder) this.ordersToday += 1;
   }
