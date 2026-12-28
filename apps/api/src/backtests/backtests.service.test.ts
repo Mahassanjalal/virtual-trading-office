@@ -19,8 +19,9 @@ describe('saved backtest runs', () => {
     const first = await service.run({ strategy: 'Trend following', candles, options: { startingCashUsd: 10000 } });
     expect(first.runId).toBeTruthy();
     expect(first.candles).toBe(40);
-    expect(service.list()[0].id).toBe(first.runId);
-    expect(saved).toEqual(service.list());
+    const history = await service.list();
+    expect(history[0].id).toBe(first.runId);
+    expect(saved).toEqual(history);
   });
 
   it('does not update in-memory history when durable save fails', async () => {
@@ -30,6 +31,20 @@ describe('saved backtest runs', () => {
     } as unknown as PersistenceService;
     const service = new BacktestsService(persistence);
     await expect(service.run({ strategy: 'Trend following', candles })).rejects.toThrow('database unavailable');
-    expect(service.list()).toHaveLength(0);
+    expect(await service.list()).toHaveLength(0);
+  });
+
+  it('keeps persisted histories separate for different accounts', async () => {
+    const store = new Map<string, unknown>();
+    const persistence = {
+      isEnabled: () => false,
+      load: async (key: string) => store.get(key) ?? null,
+      save: async (key: string, value: unknown) => { store.set(key, value); },
+    } as unknown as PersistenceService;
+    const service = new BacktestsService(persistence);
+    const accountA = await service.run({ strategy: 'Trend following', candles }, 'paper-a');
+    const accountB = await service.run({ strategy: 'Trend following', candles }, 'paper-b');
+    expect((await service.list('paper-a')).map(run => run.id)).toEqual([accountA.runId]);
+    expect((await service.list('paper-b')).map(run => run.id)).toEqual([accountB.runId]);
   });
 });

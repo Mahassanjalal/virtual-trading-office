@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { describe, expect, it, vi } from 'vitest';
+import { scryptSync } from 'node:crypto';
 import { AuthService } from './auth.service';
 import { PersistenceService } from '../persistence/persistence.service';
 import type { PoolClient } from 'pg';
@@ -44,5 +45,34 @@ describe('AuthService', () => {
     } as unknown as PersistenceService;
     const service = new AuthService(persistence);
     await expect(service.login('', '')).rejects.toThrow(/Invalid email or password/);
+  });
+
+  it('authenticates through a selected account membership', async () => {
+    const salt = Buffer.alloc(16, 7);
+    const passwordHash = `scrypt:${salt.toString('hex')}:${scryptSync('correct-password', salt, 64).toString('hex')}`;
+    const calls: Array<{ sql: string; params: unknown[] }> = [];
+    const query = vi.fn(async (sql: string, params: unknown[] = []) => {
+      calls.push({ sql, params });
+      if (sql.includes('SELECT failed_attempts')) {
+        return { rows: [{ failed_attempts: 0, window_started_at: new Date(), locked_until: null }] };
+      }
+      if (sql.includes('SELECT u.user_id,m.account_id')) {
+        return { rows: [{
+          user_id: 'owner-1', account_id: 'paper-12345678-1234-1234-1234-123456789012',
+          email: 'owner@example.com', password_hash: passwordHash, role: 'OWNER', is_active: true,
+        }] };
+      }
+      return { rows: [] };
+    });
+    const persistence = {
+      isEnabled: () => true,
+      transaction: async (work: (client: PoolClient) => Promise<unknown>) =>
+        work({ query } as unknown as PoolClient),
+    } as unknown as PersistenceService;
+    const service = new AuthService(persistence);
+    const session = await service.login('owner@example.com', 'correct-password', 'paper-12345678-1234-1234-1234-123456789012');
+    expect(session.user.accountId).toBe('paper-12345678-1234-1234-1234-123456789012');
+    const membershipLookup = calls.find(call => call.sql.includes('SELECT u.user_id,m.account_id'));
+    expect(membershipLookup?.params).toEqual(['paper-12345678-1234-1234-1234-123456789012', 'owner@example.com']);
   });
 });

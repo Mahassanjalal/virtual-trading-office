@@ -21,8 +21,9 @@ async function patch<T>(path:string,body:unknown):Promise<T>{const r=await fetch
 export interface BacktestResult{runId:string;createdAt:string;strategy:string;candles:number;trades:{side:'BUY'|'SELL';timestamp:string;price:number;quantity:number;feeUsd:number;pnlUsd:number}[];startingCashUsd:number;endingEquityUsd:number;totalReturnPct:number;maxDrawdownPct:number;winRatePct:number;profitFactor:number|null;feesUsd:number;exposurePct:number;assumptions:string[];}
 export interface ApiSession{accessToken:string;tokenType:'Bearer';expiresAt:string;user:{userId:string;accountId:string;email:string;role:'OWNER'|'ADMIN'|'OPERATOR'|'RESEARCHER'|'VIEWER'};}
 export const vtoApi={
- login:async(email:string,password:string)=>{const session=await postJson<ApiSession>('/auth/login',{email,password});writeToken(session.accessToken);return session;},
- logout:async()=>{try{await post<{success:boolean}>('/auth/logout');}finally{sessionStorage.removeItem(TOKEN_KEY);}},
+ login:async(email:string,password:string,accountId?:string)=>{const session=await postJson<ApiSession>('/auth/login',{email,password,...(accountId?{accountId}:{})});writeToken(session.accessToken);try{sessionStorage.setItem('vto_account_id',session.user.accountId);sessionStorage.setItem('vto_role',session.user.role);}catch{}return session;},
+ createPaperAccount:()=>post<{accountId:string;mode:'PAPER';currency:'USD';startingCash:number}>('/auth/accounts'),
+ logout:async()=>{try{await post<{success:boolean}>('/auth/logout');}finally{sessionStorage.removeItem(TOKEN_KEY);sessionStorage.removeItem('vto_account_id');sessionStorage.removeItem('vto_role');}},
  health:()=>get<ApiHealth>('/health'),killSwitch:()=>post<{active:true;message:string}>('/risk/kill-switch'),resume:()=>post<{active:false;message:string}>('/risk/resume'),
  agents:()=>get<ApiAgent[]>('/agents'),portfolio:()=>get<ApiPortfolio>('/portfolio'),events:()=>get<ApiEvent[]>('/events'),market:()=>get<ApiMarketSnapshot>('/market'),
  marketHistory:(symbol:string,limit=120)=>get<ApiMarketTick[]>('/market/'+symbol.replace('/','-')+'/history?limit='+limit),
