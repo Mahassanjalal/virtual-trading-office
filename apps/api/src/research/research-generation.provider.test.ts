@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ResearchGenerationProvider, ResearchProviderError } from './research-generation.provider';
+import { ResearchGenerationProvider } from './research-generation.provider';
 
 const validDraft = {
   strategyName: 'Conservative momentum',
