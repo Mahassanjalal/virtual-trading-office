@@ -12,6 +12,7 @@ describe('saved backtest runs', () => {
   it('persists bounded run summaries and lists newest first', async () => {
     let saved: unknown = null;
     const persistence = {
+      isEnabled: () => false,
       load: async () => null,
       save: async (_key: string, value: unknown) => { saved = value; },
     } as unknown as PersistenceService;
@@ -26,6 +27,7 @@ describe('saved backtest runs', () => {
 
   it('does not update in-memory history when durable save fails', async () => {
     const persistence = {
+      isEnabled: () => false,
       load: async () => null,
       save: async () => { throw new Error('database unavailable'); },
     } as unknown as PersistenceService;
