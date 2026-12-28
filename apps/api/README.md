@@ -16,7 +16,7 @@ API: http://localhost:3000/api/v1 · Web: http://localhost:5173
 - Migrations 0001–0005 create the snapshot store, normalized trading tables, default `default-paper` account and balance, and one-time backfill of legacy JSONB paper state.
 - When PostgreSQL is enabled, `POST /orders` writes the order, fill record, ledger entries, cash balance and position in one database transaction. The account balance row is locked during the transaction; the account/idempotency unique constraint prevents duplicate order effects.
 - Portfolio balances and positions hydrate from normalized PostgreSQL rows at startup. The in-memory dashboard state is updated only after a database commit succeeds.
-- Without PostgreSQL, the application uses its documented in-memory/JSONB development fallback.
+- Without PostgreSQL, the application uses an in-memory development fallback.
 - Current normalized trading persistence is single-account (`default-paper`). Agent registry, event journal and kill-switch state still use snapshot persistence. Authentication and multi-account ownership are not implemented.
 
 ## API endpoints
