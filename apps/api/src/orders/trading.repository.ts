@@ -2,8 +2,6 @@ import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { OrderProposal, PaperOrder, RiskDecision, TradingAgent } from '@vto/contracts';
 import { PersistenceService } from '../persistence/persistence.service';
-
-const ACCOUNT_ID = 'default-paper';
 interface OrderRow {
   order_id: string; agent_id: string | null; idempotency_key: string; symbol: string; side: 'BUY' | 'SELL';
   quantity: string; limit_price: string; fill_price: string | null; fees_usd: string;
