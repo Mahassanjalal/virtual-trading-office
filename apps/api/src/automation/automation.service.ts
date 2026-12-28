@@ -29,20 +29,20 @@ export class AutomationService implements OnModuleDestroy {
       this.releaseRunnerLock=release;
     }
     this.activeAccountId=accountId;this.running=true;this.lastError=undefined;
-    this.office.addEvent('AUTOMATION_STARTED','Automated strategy runner started in PAPER mode. All orders remain simulated.');
+    this.office.addEvent('AUTOMATION_STARTED','Automated strategy runner started in PAPER mode. All orders remain simulated.',undefined,accountId);
     void this.runCycle();this.timer=setInterval(()=>void this.runCycle(),CYCLE_INTERVAL_MS);return this.status(accountId);
   }
   stop(accountId='default-paper'):AutomationStatus{this.assertSupportedAccount(accountId);if(this.timer)clearInterval(this.timer);this.timer=undefined;this.running=false;const release=this.releaseRunnerLock;this.releaseRunnerLock=undefined;if(release)void release().catch(error=>console.error('VTO automation lock release failed',error));return this.status(accountId);}
   private async runCycle():Promise<void>{
     if(!this.running||this.cycleInProgress)return;this.cycleInProgress=true;
     try{await this.executeCycle();}
-    catch(error){this.lastError=error instanceof Error?error.message:String(error);this.office.addEvent('AUTOMATION_ERROR',this.lastError);}
+    catch(error){this.lastError=error instanceof Error?error.message:String(error);this.office.addEvent('AUTOMATION_ERROR',this.lastError,undefined,this.activeAccountId);}
     finally{this.cycleInProgress=false;}
   }
   private async executeCycle():Promise<void>{
     if(!this.running)return;
-    if(this.office.isKillSwitchActive()){this.stop();return;}
-    if(!this.market.isFresh()){this.lastError='Market feed became stale; paper automation was stopped.';this.office.addEvent('AUTOMATION_MARKET_STALE',this.lastError);this.stop();return;}
+    if(this.office.isKillSwitchActive(this.activeAccountId)){this.stop(this.activeAccountId);return;}
+    if(!this.market.isFresh()){this.lastError='Market feed became stale; paper automation was stopped.';this.office.addEvent('AUTOMATION_MARKET_STALE',this.lastError,undefined,this.activeAccountId);this.stop(this.activeAccountId);return;}
     await this.orders.refresh(this.activeAccountId);
     await this.orders.matchOpenOrders(symbol => this.market.getPrice(symbol),this.activeAccountId);
     for(const agent of (await this.agents.list(this.activeAccountId)).filter(item=>item.status==='ACTIVE')) await this.evaluateAgent(agent,this.activeAccountId);
