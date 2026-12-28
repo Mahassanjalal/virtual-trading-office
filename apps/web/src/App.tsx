@@ -3,6 +3,7 @@ import { ContactShadows, Environment, Html, OrbitControls } from '@react-three/d
 import { Activity, Bot, CircleDollarSign, Gauge, Pause, Play, ShieldCheck, VolumeX } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import BacktestPanel from './BacktestPanel';
+import { ResearchPanel } from './ResearchPanel';
 import MarketChart from './MarketChart';
 import { vtoApi, type ApiAgent, type ApiAutomationStatus, type ApiEvent, type ApiHealth, type ApiMarketSnapshot, type ApiPortfolio } from './api';
 
@@ -62,6 +63,7 @@ export default function App(){
  const [authEmail,setAuthEmail]=useState('');
  const [authAccountId,setAuthAccountId]=useState(()=>sessionStorage.getItem('vto_account_id')??'');
  const [authRole,setAuthRole]=useState(()=>sessionStorage.getItem('vto_role')??'');
+ const [authUserId,setAuthUserId]=useState(()=>sessionStorage.getItem('vto_user_id')??'');
  const [accountNotice,setAccountNotice]=useState<string|null>(null);
  const [authPassword,setAuthPassword]=useState('');
  const [authError,setAuthError]=useState<string|null>(null);
@@ -77,8 +79,8 @@ export default function App(){
   return()=>{mounted=false;window.clearInterval(timer);};
  },[authToken]);
  const current=traders.find(t=>t.id===selected)??traders[0];
- async function signIn(event:FormEvent){event.preventDefault();setAuthLoading(true);setAuthError(null);try{const session=await vtoApi.login(authEmail,authPassword,authAccountId.trim()||undefined);setAuthToken(sessionStorage.getItem('vto_access_token')??'');setAuthRole(session.user.role);setAuthAccountId(session.user.accountId);setAuthPassword('');setAccountNotice(null);}catch(error){setAuthError(error instanceof Error?error.message:'Sign in failed');}finally{setAuthLoading(false);}}
- async function signOut(){try{await vtoApi.logout();}finally{setAuthToken('');setAuthRole('');setApiOnline(false);}}
+ async function signIn(event:FormEvent){event.preventDefault();setAuthLoading(true);setAuthError(null);try{const session=await vtoApi.login(authEmail,authPassword,authAccountId.trim()||undefined);setAuthToken(sessionStorage.getItem('vto_access_token')??'');setAuthRole(session.user.role);setAuthUserId(session.user.userId);setAuthAccountId(session.user.accountId);setAuthPassword('');setAccountNotice(null);}catch(error){setAuthError(error instanceof Error?error.message:'Sign in failed');}finally{setAuthLoading(false);}}
+ async function signOut(){try{await vtoApi.logout();}finally{setAuthToken('');setAuthRole('');setAuthUserId('');setApiOnline(false);}}
  async function createPaperAccount(){try{setActionError(null);const account=await vtoApi.createPaperAccount();setAuthAccountId(account.accountId);setAccountNotice('New paper account created. Sign in again using this account ID: '+account.accountId);await signOut();}catch(error){setActionError(error instanceof Error?error.message:'Account provisioning failed');}}
  const paused=apiOnline&&apiHealth?apiHealth.killSwitchActive:localPaused;
  const totalPnl=portfolio?portfolio.equity-portfolio.startingCash:demoTraders.reduce((sum,t)=>sum+t.pnl,0);
@@ -100,6 +102,7 @@ export default function App(){
   <section className="market-automation"><div className="market-strip"><div className="market-strip-title"><strong>Market watch</strong><span>{market?.source ?? 'CONNECTING'} · {market?.status ?? 'CONNECTING'} · paper execution only</span></div>{market?.quotes.map(quote=><div className="quote" key={quote.symbol}><span>{quote.symbol}</span><strong>{quote.price.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}</strong><small className={quote.change24hPct>=0?'positive':'negative'}>{quote.change24hPct>=0?'+':''}{quote.change24hPct.toFixed(2)}%</small></div>)}</div><div className="runner-controls"><div><strong>Strategy automation</strong><span>{automation?.running?'RUNNING · PAPER ORDERS AUTO-SUBMITTED':'STOPPED · Awaiting operator start'} · {automation?.ordersSubmitted??0} orders · {automation?.cycles??0} cycles</span></div><button className={automation?.running?'stop':'resume'} disabled={!apiOnline} onClick={()=>void toggleAutomation()}>{automation?.running?<Pause size={15}/>:<Play size={15}/>} {automation?.running?'Stop bots':'Start paper bots'}</button></div>{actionError&&<p className="action-error">{actionError}</p>}</section>
   <MarketChart />
   <BacktestPanel />
+  <ResearchPanel online={apiOnline} role={authRole} userId={authUserId}/>
   <section className="workspace"><div className="scene-panel">
    <div className="scene-heading"><div><strong>AI Trading Floor</strong><span>Click a trader to inspect · Drag to orbit · Scroll to zoom</span></div><div className="scene-actions"><button title="Sound is muted"><VolumeX size={15}/></button><button onClick={()=>void togglePause()} className={paused?'resume':'stop'}>{paused?<Play size={15}/>:<Pause size={15}/>} {paused?'Resume paper':'Account stop'}</button></div></div>
    <div className="scene-canvas"><Canvas shadows camera={{position:[11,10,13],fov:40}} dpr={[1,1.5]}><OfficeScene traders={traders} selected={selected} onSelect={setSelected}/></Canvas><div className="scene-watermark">3D OFFICE · {apiOnline?'API AGENTS':'SIMULATED AGENTS'}</div></div>
