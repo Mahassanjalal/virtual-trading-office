@@ -102,9 +102,9 @@ export class OrdersService implements OnModuleInit {
         accountId, proposal, risk, fillPrice, notionalUsd: notional, feeUsd: fee, agent,
       });
       const order = result.order;
+      await this.office.refreshAccount(accountId);
       if (result.committed) {
         if (order.status === 'FILLED' && order.fillPrice !== null) {
-          await this.office.refreshAccount(accountId);
           this.office.addEvent('PAPER_FILL', `${proposal.side} ${proposal.quantity} ${proposal.symbol} filled in simulation at ${order.fillPrice.toFixed(2)} (reference ${proposal.limitPrice.toFixed(2)}). Fee ${order.feesUsd} USD.`, proposal.agentId, accountId);
         } else {
           this.office.addEvent('ORDER_REJECTED', `Paper order rejected: ${order.risk.reasons.join(', ')}`, proposal.agentId, accountId);
