@@ -11,7 +11,9 @@ export interface ApiMarketSnapshot{source:ApiMarketSource;status:'CONNECTING'|'R
 export interface ApiAutomationStatus{running:boolean;mode:'PAPER';marketSource:ApiMarketSource;intervalMs:number;cycles:number;signals:number;ordersSubmitted:number;lastCycleAt?:string;lastError?:string;}
 export interface ApiHealth{status:'ok'|'degraded';mode:'PAPER';liveTradingEnabled:false;killSwitchActive:boolean;uptimeSeconds:number;storage:'IN_MEMORY'|'POSTGRES';}
 const TOKEN_KEY='vto_access_token';
-function authHeaders(extra:Record<string,string>={}):Record<string,string>{const token=sessionStorage.getItem(TOKEN_KEY);return {...extra,...(token?{Authorization:'Bearer '+token}:{})};}
+function readToken():string|null{try{return typeof sessionStorage==='undefined'?null:sessionStorage.getItem(TOKEN_KEY);}catch{return null;}}
+function writeToken(token:string|null):void{try{if(typeof sessionStorage!=='undefined'){if(token)sessionStorage.setItem(TOKEN_KEY,token);else writeToken(null);}}catch{/* storage may be disabled; token remains unavailable on reload */}}
+function authHeaders(extra:Record<string,string>={}):Record<string,string>{const token=readToken();return {...extra,...(token?{Authorization:'Bearer '+token}:{})};}
 async function get<T>(path:string):Promise<T>{const r=await fetch(API_BASE+path,{headers:authHeaders({Accept:'application/json'})});if(!r.ok)throw new Error('VTO API '+r.status+' '+r.statusText);return r.json() as Promise<T>;}
 async function post<T>(path:string):Promise<T>{const r=await fetch(API_BASE+path,{method:'POST',headers:authHeaders()});if(!r.ok)throw new Error('VTO API '+r.status+' '+r.statusText);return r.json() as Promise<T>;}
 async function postJson<T>(path:string,body:unknown):Promise<T>{const r=await fetch(API_BASE+path,{method:'POST',headers:authHeaders({'Content-Type':'application/json',Accept:'application/json'}),body:JSON.stringify(body)});if(!r.ok){const d=await r.json().catch(()=>null) as {message?:string|string[]}|null;throw new Error(Array.isArray(d?.message)?d.message.join('; '):d?.message??('VTO API '+r.status+' '+r.statusText));}return r.json() as Promise<T>;}
@@ -19,7 +21,7 @@ async function patch<T>(path:string,body:unknown):Promise<T>{const r=await fetch
 export interface BacktestResult{runId:string;createdAt:string;strategy:string;candles:number;trades:{side:'BUY'|'SELL';timestamp:string;price:number;quantity:number;feeUsd:number;pnlUsd:number}[];startingCashUsd:number;endingEquityUsd:number;totalReturnPct:number;maxDrawdownPct:number;winRatePct:number;profitFactor:number|null;feesUsd:number;exposurePct:number;assumptions:string[];}
 export interface ApiSession{accessToken:string;tokenType:'Bearer';expiresAt:string;user:{userId:string;accountId:string;email:string;role:'OWNER'|'ADMIN'|'OPERATOR'|'RESEARCHER'|'VIEWER'};}
 export const vtoApi={
- login:async(email:string,password:string)=>{const session=await postJson<ApiSession>('/auth/login',{email,password});sessionStorage.setItem(TOKEN_KEY,session.accessToken);return session;},
+ login:async(email:string,password:string)=>{const session=await postJson<ApiSession>('/auth/login',{email,password});writeToken(session.accessToken);return session;},
  logout:async()=>{try{await post<{success:boolean}>('/auth/logout');}finally{sessionStorage.removeItem(TOKEN_KEY);}},
  health:()=>get<ApiHealth>('/health'),killSwitch:()=>post<{active:true;message:string}>('/risk/kill-switch'),resume:()=>post<{active:false;message:string}>('/risk/resume'),
  agents:()=>get<ApiAgent[]>('/agents'),portfolio:()=>get<ApiPortfolio>('/portfolio'),events:()=>get<ApiEvent[]>('/events'),market:()=>get<ApiMarketSnapshot>('/market'),
