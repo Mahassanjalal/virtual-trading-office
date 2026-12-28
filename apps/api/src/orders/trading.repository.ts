@@ -23,7 +23,7 @@ function mapOrder(row: OrderRow): PaperOrder {
     id: row.order_id, proposal, status: row.status, mode: 'PAPER',
     notionalUsd: Number(row.notional_usd ?? (fillPrice === null ? quantity * Number(row.limit_price) : quantity * fillPrice)),
     feesUsd: Number(row.fees_usd), fillPrice, risk: row.risk_decision,
-    createdAt: new Date(row.created_at).toISOString(),
+    createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : new Date(row.created_at).toISOString(),
   };
 }
 
@@ -86,7 +86,6 @@ export class TradingRepository {
       }
 
       const orderId = randomUUID();
-      const createdAt = new Date();
       let finalRisk = risk;
       let status: 'FILLED' | 'REJECTED' = risk.approved ? 'FILLED' : 'REJECTED';
       let actualFee = status === 'FILLED' ? feeUsd : 0;
