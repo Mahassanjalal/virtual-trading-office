@@ -11,7 +11,7 @@ describe('AuthService', () => {
   });
 
   it('does not accept empty credentials', async () => {
-    const persistence = { isEnabled: () => true, transaction: vi.fn() } as unknown as PersistenceService;
+    const persistence = { isEnabled: () => true, transaction: vi.fn(async () => ({ rows: [] })) } as unknown as PersistenceService;
     const service = new AuthService(persistence);
     await expect(service.login('', '')).rejects.toThrow(/Invalid email or password/);
   });
