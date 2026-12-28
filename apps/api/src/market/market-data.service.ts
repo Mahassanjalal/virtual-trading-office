@@ -58,7 +58,8 @@ export class MarketDataService implements OnModuleInit, OnModuleDestroy {
       this.lastUpdatedAt=updates[0]?.timestamp??new Date().toISOString(); this.lastError=undefined;
       if(this.source==='SIMULATED'&&(this.tickCounts.get('BTC/USD')??0)%12===0) this.office.addEvent('MARKET_SIM_TICK','Synthetic market prices updated. This is not live market data.');
       if(this.source==='BINANCE'&&(this.tickCounts.get('BTC/USD')??0)===1) this.office.addEvent('MARKET_PROVIDER_CONNECTED','Connected to Binance public market data. Order execution remains paper-only.');
-      await this.persist(); return ticks;
+      void this.persist().catch(error => console.error('VTO market persistence failed', error));
+      return ticks;
     } catch(error) {
       this.lastError=error instanceof Error?error.message:String(error);
       this.office.addEvent('MARKET_DATA_ERROR',this.lastError); return [];

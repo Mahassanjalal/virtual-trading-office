@@ -37,14 +37,15 @@
 
 ## Milestone 4 — Backtesting/data
 - [x] Pure historical candle backtest engine with next-open fills, configurable fees/slippage, long-only sizing, drawdown, win-rate, profit-factor and exposure metrics.
-- [ ] External historical market-data provider adapters and scheduled ingestion.
+- [x] Public Binance quote provider adapter with 5-second polling and explicit provider health.
+- [ ] External historical OHLC provider adapters and scheduled ingestion.
 - [x] Validated manual historical OHLC candle import/storage API with deduplication and bounded retention.
 - [x] Persisted latest 50 backtest run summaries/results and list endpoint.
 - [x] Validated paper-only backtest API accepting caller-supplied OHLC candles.
 - [x] Web backtest panel with editable sample candles and core performance metrics.
 - [ ] Out-of-sample/walk-forward evaluation, benchmark, overfit caveats.
 - [ ] Owner chooses asset class and market-data provider.
-- [ ] Provider contract tests, reconnect, gap repair, rate-limit handling.
+- [ ] WebSocket streaming, provider contract tests, reconnect/backoff, gap repair and rate-limit handling.
 
 ## Milestone 5 — AI research/supervision
 - [ ] Evidence-linked research and sentiment proposals only.
@@ -58,4 +59,4 @@
 - [ ] Low hard limits, allowlists, alerts, emergency stop and audit.
 
 ## Current status
-Foundation, docs, 3D UI, shared contracts, NestJS API, synthetic market data, deterministic strategy runner, optional PostgreSQL JSONB snapshots, paper ledger, risk checks, spread/slippage-aware simulated fills, per-agent paper analytics, manual historical candle import/storage, saved backtest runs, and a backtest API/UI are implemented on the feature branch. External market-data providers, normalized/transaction-safe order persistence, authentication, WebSockets, partial fills, walk-forward evaluation, AI research, broker/exchange execution, and live trading remain unimplemented. This is an automated synthetic-paper prototype, not yet a production-ready platform; simulated performance is not evidence of profitability.
+Foundation, docs, 3D UI, shared contracts, NestJS API, synthetic market data, deterministic strategy runner, optional PostgreSQL JSONB snapshots, paper ledger, risk checks, spread/slippage-aware simulated fills, per-agent paper analytics, manual historical candle import/storage, saved backtest runs, and a backtest API/UI are implemented on the feature branch. Binance public quote polling and a sampled live price chart are now implemented on the new feature branch. Historical OHLC provider ingestion, normalized/transaction-safe order persistence, authentication, WebSockets, partial fills, walk-forward evaluation, AI research, broker/exchange execution, and live trading remain unimplemented. This is an automated synthetic-paper prototype, not yet a production-ready platform; simulated performance is not evidence of profitability.
