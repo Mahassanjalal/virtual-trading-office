@@ -5,6 +5,7 @@ import { OfficeModule } from './office/office.module';
 import { MarketModule } from './market/market.module';
 import { AutomationModule } from './automation/automation.module';
 import { HealthController } from './health.controller';
+import { PersistenceModule } from './persistence/persistence.module';
 
-@Module({ imports: [AgentsModule, OrdersModule, OfficeModule, MarketModule, AutomationModule], controllers: [HealthController] })
+@Module({ imports: [PersistenceModule, AgentsModule, OrdersModule, OfficeModule, MarketModule, AutomationModule], controllers: [HealthController] })
 export class AppModule {}
