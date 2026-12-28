@@ -175,7 +175,7 @@ export class OrdersService implements OnModuleInit {
         fills += 1;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        if (!message.includes('limit') && !message.includes('slippage')) throw error;
+        if (!message.includes('limit') && !message.includes('slippage') && !message.includes('no longer open') && !message.includes('remaining order quantity')) throw error;
       }
     }
     return fills;
