@@ -2,7 +2,7 @@ import { Canvas } from '@react-three/fiber';
 import { ContactShadows, Environment, Html, OrbitControls } from '@react-three/drei';
 import { Activity, Bot, CircleDollarSign, Gauge, Pause, Play, ShieldCheck, VolumeX } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { vtoApi, type ApiEvent, type ApiHealth, type ApiPortfolio } from './api';
+import { vtoApi, type ApiAgent, type ApiEvent, type ApiHealth, type ApiPortfolio } from './api';
 
 type AgentStatus = 'ACTIVE' | 'WATCHING' | 'PAUSED' | 'STOPPED';
 type Trader = { id:string; name:string; symbol:string; strategy:string; status:AgentStatus; pnl:number; color:string };
@@ -65,7 +65,7 @@ export default function App(){
  },[]);
  const current=traders.find(t=>t.id===selected)??traders[0];
  const paused=apiOnline&&apiHealth?apiHealth.killSwitchActive:localPaused;
- const totalPnl=portfolio?portfolio.realizedPnl:demoTraders.reduce((sum,t)=>sum+t.pnl,0);
+ const totalPnl=portfolio?portfolio.equity-portfolio.startingCash:demoTraders.reduce((sum,t)=>sum+t.pnl,0);
  const equity=portfolio?.equity??10381.21;
  const returnPct=portfolio?((portfolio.equity-portfolio.startingCash)/portfolio.startingCash)*100:3.81;
  const runningCount=apiOnline?traders.filter(t=>t.status==='ACTIVE').length:5;
@@ -75,7 +75,7 @@ export default function App(){
   <section className="metrics">
    <div><span><CircleDollarSign size={15}/> {apiOnline?'Paper equity':'Virtual equity'}</span><strong>${equity.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}</strong><small>{apiOnline?'In-memory paper account':'Seeded demo balance'}</small></div>
    <div><span><Activity size={15}/> {apiOnline?'Account return':'Demo net return'}</span><strong className={returnPct>=0?'positive':'negative'}>{returnPct>=0?'+':''}{returnPct.toFixed(2)}%</strong><small>{apiOnline?'Includes only current ledger valuation':'Mock metric, not performance'}</small></div>
-   <div><span><Bot size={15}/> Agents</span><strong>{paused?'0':runningCount} <em>/ {traders.length} configured</em></strong><small>{apiOnline?'Loaded from NestJS API':'Local synthetic agents'}</small></div>
+   <div><span><Bot size={15}/> Agents</span><strong>{runningCount} <em>/ {traders.length} configured</em></strong><small>{apiOnline?'Loaded from NestJS API':'Local synthetic agents'}</small></div>
    <div><span><ShieldCheck size={15}/> Risk guard</span><strong className="safe">{apiOnline&&apiHealth?.killSwitchActive?'KILL SWITCH':'PAPER SAFE'}</strong><small>Live execution disabled</small></div>
   </section>
   <section className="workspace"><div className="scene-panel">
