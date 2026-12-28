@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post } from '@nestjs/common';
+import { Controller, Get, Post } from '@nestjs/common';
 import type { OfficeEvent, PortfolioSnapshot } from '@vto/contracts';
 import { OfficeService } from './office.service';
 import { Roles } from '../auth/roles.decorator';

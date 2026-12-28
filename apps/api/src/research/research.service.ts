@@ -4,6 +4,15 @@ import { PersistenceService } from '../persistence/persistence.service';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import type { CreateStrategyProposalDto } from './research.dto';
 import { AgentsService } from '../agents/agents.service';
+import type { PoolClient } from 'pg';
+
+interface ProposalDbRow {
+  proposal_id:string; strategy_name:string; symbol:string; timeframe:string;
+  parameters:Record<string,number|string|boolean>; thesis:string; evidence:string[];
+  risk_assessment:Record<string,number|string|boolean>; status:StrategyProposal['status'];
+  created_by:string; reviewed_by:string|null; reviewed_at:Date|string|null;
+  created_at:Date|string; updated_at:Date|string;
+}
 
 export interface StrategyProposal {
   proposalId: string; strategyName: string; symbol: string; timeframe: string;
@@ -25,7 +34,7 @@ export class ResearchService {
   async list(user: AuthenticatedUser): Promise<StrategyProposal[]> {
     this.ensureDatabase();
     return this.persistence.transaction(async client => {
-      const result = await client.query<any>(
+      const result = await client.query<ProposalDbRow>(
         `SELECT proposal_id,strategy_name,symbol,timeframe,parameters,thesis,evidence,risk_assessment,status,
           created_by,reviewed_by,reviewed_at,deployment_mode,created_at,updated_at
          FROM vto_strategy_proposals WHERE account_id=$1 ORDER BY created_at DESC LIMIT 100`,
@@ -107,7 +116,7 @@ export class ResearchService {
   }
 }
 
-function mapProposal(row: any): StrategyProposal {
+function mapProposal(row: ProposalDbRow): StrategyProposal {
   return {
     proposalId: row.proposal_id, strategyName: row.strategy_name, symbol: row.symbol,
     timeframe: row.timeframe, parameters: row.parameters, thesis: row.thesis,
@@ -118,7 +127,7 @@ function mapProposal(row: any): StrategyProposal {
     updatedAt: new Date(row.updated_at).toISOString(),
   };
 }
-async function audit(client: any,user: AuthenticatedUser,action:string,type:string,id:string,details:Record<string,unknown>):Promise<void>{
+async function audit(client: PoolClient,user: AuthenticatedUser,action:string,type:string,id:string,details:Record<string,unknown>):Promise<void>{
   await client.query(
     `INSERT INTO vto_audit_logs(audit_id,account_id,actor_user_id,action,resource_type,resource_id,details)
      VALUES($1,$2,$3,$4,$5,$6,$7::jsonb)`,
