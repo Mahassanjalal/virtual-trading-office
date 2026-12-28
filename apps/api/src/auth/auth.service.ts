@@ -180,6 +180,7 @@ export class AuthService implements OnModuleInit {
     actor: AuthenticatedUser, emailInput: string, role: VtoRole,
   ): Promise<{ userId: string; accountId: string; email: string; role: VtoRole }> {
     this.ensureDatabase();
+    if (actor.role !== 'OWNER' && actor.role !== 'ADMIN') throw new ForbiddenException('Only an owner or administrator can manage account membership.');
     if (role === 'OWNER') throw new ForbiddenException('Owner membership cannot be delegated.');
     if (actor.role === 'ADMIN' && role === 'ADMIN') throw new ForbiddenException('Only an owner can add another administrator.');
     const email = emailInput.trim().toLowerCase();
@@ -207,6 +208,7 @@ export class AuthService implements OnModuleInit {
 
   async removeAccountMember(actor: AuthenticatedUser, userId: string): Promise<{ removed: true; userId: string; accountId: string }> {
     this.ensureDatabase();
+    if (actor.role !== 'OWNER' && actor.role !== 'ADMIN') throw new ForbiddenException('Only an owner or administrator can manage account membership.');
     return this.persistence.transaction(async client => {
       const selected = await client.query<{ role: VtoRole }>(
         'SELECT role FROM vto_account_memberships WHERE account_id=$1 AND user_id=$2 FOR UPDATE',
@@ -233,6 +235,7 @@ export class AuthService implements OnModuleInit {
 
   async createUser(actor: AuthenticatedUser, emailInput: string, password: string, role: VtoRole): Promise<{userId:string;email:string;role:VtoRole;accountId:string}> {
     this.ensureDatabase();
+    if (actor.role !== 'OWNER' && actor.role !== 'ADMIN') throw new ForbiddenException('Only an owner or administrator can provision users.');
     if (role === 'OWNER') throw new ForbiddenException('Owner role cannot be delegated through user provisioning.');
     if (actor.role === 'ADMIN' && role === 'ADMIN') throw new ForbiddenException('Only an owner can provision another administrator.');
     const email=emailInput.trim().toLowerCase();
