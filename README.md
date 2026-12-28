@@ -21,7 +21,7 @@ A private, safety-first trading workstation prototype with a 3D virtual office, 
 - Walk-forward out-of-sample evaluation with sequential folds, compounded returns and buy-and-hold benchmark comparison.
 - Append-only audit events for authentication, membership changes, research proposals and governance actions.
 - Human-governed strategy proposals with independent approval/rejection and paper deployment that creates a PAUSED agent.
-- AI-assisted strategy proposal generation through an allowlisted OpenAI-compatible provider, strict output validation, token/cost metadata, failure audit and mandatory independent human approval.
+- AI-assisted strategy proposal generation through an allowlisted OpenAI-compatible provider, strict output validation, token/cost metadata, failure audit, account-level daily/concurrency budgets and mandatory independent human approval.
 - Prometheus-format operational metrics and readiness checks.
 - CI against PostgreSQL 16; latest PR #3 run passed build, typecheck, lint and tests.
 
