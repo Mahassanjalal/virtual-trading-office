@@ -1,18 +1,18 @@
 # Roadmap & Status
 
 ## Milestone 0 — Foundation
-- [x] Repository initialized; plan, architecture, safety and coding-agent guides committed.
-- [ ] pnpm workspace, strict TS scaffold.
-- [ ] CI format/lint/typecheck/test/build.
-- [ ] Docker Compose PostgreSQL + Redis.
-- [ ] Env template and secret hygiene.
+- [x] Repository initialized; product plan, architecture, safety policy, requirements, ADR, and coding-agent guides committed.
+- [x] pnpm workspace and strict TypeScript React/Vite/R3F web scaffold.
+- [x] Docker Compose PostgreSQL + Redis for upcoming backend work.
+- [x] Environment template and gitignore secret hygiene.
+- [ ] CI format/lint/typecheck/test/build workflow.
 
 ## Milestone 1 — 3D Office (demo/paper only)
-- [ ] Screenshot-inspired office, desks, avatars, screens, plants, camera.
-- [ ] Responsive 3D, pixel ratio cap, 2D fallback.
-- [ ] Trader labels, detail card, strategy and status.
-- [ ] Shared wall dashboard, seeded demo metrics with explicit label.
-- [ ] Activity feed and simulated event animations; no live trading.
+- [x] First screenshot-inspired procedural office, eight desks, agent avatars, monitor screens and camera controls.
+- [x] Agent labels/selection, trader profile, seeded demo dashboard and synthetic activity feed.
+- [x] Persistent demo/synthetic warning and no live trading code.
+- [ ] Polish scene with glass partitions/plants, richer agent states, mobile/2D fallback, reduced-motion/performance controls.
+- [ ] Wire pause/resume and agent controls to real backend state (current controls are demo-only).
 
 ## Milestone 2 — Agent domain/API
 - [ ] Shared agent/strategy/signal/risk/order/position/portfolio/event contracts.
@@ -47,4 +47,4 @@
 - [ ] Small hard limits, allowlists, alerts, emergency stop and audit.
 
 ## Current status
-Docs and initial repository setup only. No backend, trading engine, live feed, or real-money execution exists yet.
+Planning, agent instructions, monorepo web scaffold, local database/cache compose services, and first 3D UI prototype are committed. No backend, real market feed, trading engine, or real-money execution exists yet. The UI uses synthetic client-side data only.
