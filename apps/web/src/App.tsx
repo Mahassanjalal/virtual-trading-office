@@ -1,7 +1,7 @@
 import { Canvas } from '@react-three/fiber';
 import { ContactShadows, Environment, Html, OrbitControls } from '@react-three/drei';
 import { Activity, Bot, CircleDollarSign, Gauge, Pause, Play, ShieldCheck, VolumeX } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import BacktestPanel from './BacktestPanel';
 import MarketChart from './MarketChart';
 import { vtoApi, type ApiAgent, type ApiAutomationStatus, type ApiEvent, type ApiHealth, type ApiMarketSnapshot, type ApiPortfolio } from './api';
@@ -74,7 +74,7 @@ export default function App(){
   return()=>{mounted=false;window.clearInterval(timer);};
  },[authToken]);
  const current=traders.find(t=>t.id===selected)??traders[0];
- async function signIn(event:React.FormEvent){event.preventDefault();setAuthLoading(true);setAuthError(null);try{await vtoApi.login(authEmail,authPassword);setAuthToken(sessionStorage.getItem('vto_access_token')??'');setAuthPassword('');}catch(error){setAuthError(error instanceof Error?error.message:'Sign in failed');}finally{setAuthLoading(false);}}
+ async function signIn(event:FormEvent){event.preventDefault();setAuthLoading(true);setAuthError(null);try{await vtoApi.login(authEmail,authPassword);setAuthToken(sessionStorage.getItem('vto_access_token')??'');setAuthPassword('');}catch(error){setAuthError(error instanceof Error?error.message:'Sign in failed');}finally{setAuthLoading(false);}}
  async function signOut(){try{await vtoApi.logout();}finally{setAuthToken('');setApiOnline(false);}}
  const paused=apiOnline&&apiHealth?apiHealth.killSwitchActive:localPaused;
  const totalPnl=portfolio?portfolio.equity-portfolio.startingCash:demoTraders.reduce((sum,t)=>sum+t.pnl,0);
