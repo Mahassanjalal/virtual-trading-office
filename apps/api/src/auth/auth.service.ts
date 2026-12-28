@@ -1,5 +1,5 @@
 import {
-  Injectable, OnModuleInit, ServiceUnavailableException, UnauthorizedException,
+  ConflictException, ForbiddenException, Injectable, OnModuleInit, ServiceUnavailableException, UnauthorizedException,
 } from '@nestjs/common';
 import { createHash, randomBytes, randomUUID, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
@@ -88,6 +88,32 @@ export class AuthService implements OnModuleInit {
       accessToken, tokenType: 'Bearer', expiresAt: expiresAt.toISOString(),
       user: { userId: user.user_id, accountId: user.account_id, email: user.email, role: user.role },
     };
+  }
+
+
+  async createUser(actor: AuthenticatedUser, emailInput: string, password: string, role: VtoRole): Promise<{userId:string;email:string;role:VtoRole;accountId:string}> {
+    this.ensureDatabase();
+    if (role === 'OWNER') throw new ForbiddenException('Owner role cannot be delegated through user provisioning.');
+    if (actor.role === 'ADMIN' && role === 'ADMIN') throw new ForbiddenException('Only an owner can provision another administrator.');
+    const email=emailInput.trim().toLowerCase();
+    const hash=await this.hashPassword(password);
+    const userId=randomUUID();
+    try {
+      return await this.persistence.transaction(async client=>{
+        const result=await client.query<{user_id:string;email:string;role:VtoRole;account_id:string}>(
+          `INSERT INTO vto_users(user_id,account_id,email,password_hash,role)
+           VALUES($1,$2,$3,$4,$5) RETURNING user_id,email,role,account_id`,
+          [userId,actor.accountId,email,hash,role]);
+        await client.query(
+          `INSERT INTO vto_audit_logs(audit_id,account_id,actor_user_id,action,resource_type,resource_id,details)
+           VALUES($1,$2,$3,'AUTH_USER_CREATED','USER',$4,$5::jsonb)`,
+          [randomUUID(),actor.accountId,actor.userId,userId,JSON.stringify({email,role})]);
+        return result.rows[0];
+      });
+    } catch(error) {
+      if ((error as {code?:string})?.code==='23505') throw new ConflictException('A user with this email already exists in this paper account.');
+      throw error;
+    }
   }
 
   async authenticate(token: string): Promise<AuthenticatedUser> {
