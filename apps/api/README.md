@@ -13,11 +13,11 @@ API: http://localhost:3000/api/v1 · Web: http://localhost:5173
 
 ## Persistence
 - Set `DATABASE_URL` to enable PostgreSQL and automatic ordered migrations in `apps/api/migrations`.
-- Migrations 0001–0005 create the snapshot store, normalized trading tables, default `default-paper` account and balance, and one-time backfill of legacy JSONB paper state.
+- Migrations 0001–0006 create the snapshot store, normalized trading tables, default `default-paper` account and balance, legacy JSONB backfill, and durable account-level kill-switch state.
 - When PostgreSQL is enabled, `POST /orders` writes the order, fill record, ledger entries, cash balance and position in one database transaction. The account balance row is locked during the transaction; the account/idempotency unique constraint prevents duplicate order effects.
 - Portfolio balances and positions hydrate from normalized PostgreSQL rows at startup. The in-memory dashboard state is updated only after a database commit succeeds.
 - Without PostgreSQL, the application uses an in-memory development fallback.
-- Current normalized trading persistence is single-account (`default-paper`). Agent registry, event journal and kill-switch state still use snapshot persistence. Authentication and multi-account ownership are not implemented.
+- Current normalized trading persistence is single-account (`default-paper`). Agent registry and event journal still use snapshot persistence; the global kill switch is also enforced from the normalized account row. Authentication and multi-account ownership are not implemented.
 
 ## API endpoints
 - `GET /health` — mode, kill switch, uptime and storage status.
