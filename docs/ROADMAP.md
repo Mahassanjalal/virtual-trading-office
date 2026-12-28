@@ -3,7 +3,7 @@
 ## Milestone 0 — Foundation
 - [x] Product plan, architecture, safety policy, requirements, ADR, and coding-agent guides.
 - [x] pnpm workspace, strict TypeScript React/Vite/R3F web scaffold, Docker Compose infra.
-- [ ] GitHub Actions CI (intentionally removed for now; reintroduce after core platform stabilizes).
+- [ ] GitHub Actions CI (intentionally removed at the owner's request; do not restore until asked).
 
 ## Milestone 1 — 3D Office (demo/paper only)
 - [x] First screenshot-inspired procedural office with eight desks, avatars, labels and camera.
@@ -19,7 +19,8 @@
 - [x] Central deterministic risk gate, symbol allowlist, max order notional, daily order cap, daily realized-loss stop, and kill switch.
 - [x] In-memory portfolio ledger, positions, average entry, fee tracking and event journal.
 - [x] DTO validation, CORS dev setup, API/domain unit test coverage for risk and paper order flow.
-- [x] API docs.\n- [ ] GitHub Actions CI (intentionally removed at the owner's request; do not restore until asked).
+- [x] API docs.
+- [ ] GitHub Actions CI (intentionally removed at the owner's request; do not restore until asked).
 - [x] Optional PostgreSQL JSONB snapshot persistence and initial migration for agent, order, portfolio, event, and market state.
 - [ ] Normalize trading entities and add transaction-safe persistence / multi-instance concurrency controls.
 - [ ] Authentication/authorization before remote deployment.
@@ -27,14 +28,18 @@
 - [ ] WebSocket feed.
 
 ## Milestone 3 — Paper trading vertical slice
-- [x] Simplified paper fill simulation with fixed spread and adverse slippage.\n- [ ] Partial fills, order lifecycle states, depth/size impact and latency model.
+- [x] Simplified paper fill simulation with fixed spread and adverse slippage.
+- [ ] Partial fills, order lifecycle states, depth/size impact and latency model.
 - [ ] Robust account valuation from market mark prices and unrealized P&L.
 - [ ] Strategy runner and event-driven agent scheduler.
 - [ ] Daily reset/timezone rules, reconciled risk and full risk config.
 - [ ] API/E2E tests, concurrency/idempotency tests and observability.
 
 ## Milestone 4 — Backtesting/data
-- [x] Pure historical candle backtest engine with next-open fills, configurable fees/slippage, long-only sizing, drawdown, win-rate, profit-factor and exposure metrics.\n- [ ] External historical market-data provider adapters and scheduled ingestion.\n- [x] Validated manual historical OHLC candle import/storage API with deduplication and bounded retention.\n- [x] Persisted latest 50 backtest run summaries/results and list endpoint.
+- [x] Pure historical candle backtest engine with next-open fills, configurable fees/slippage, long-only sizing, drawdown, win-rate, profit-factor and exposure metrics.
+- [ ] External historical market-data provider adapters and scheduled ingestion.
+- [x] Validated manual historical OHLC candle import/storage API with deduplication and bounded retention.
+- [x] Persisted latest 50 backtest run summaries/results and list endpoint.
 - [x] Validated paper-only backtest API accepting caller-supplied OHLC candles.
 - [x] Web backtest panel with editable sample candles and core performance metrics.
 - [ ] Out-of-sample/walk-forward evaluation, benchmark, overfit caveats.
