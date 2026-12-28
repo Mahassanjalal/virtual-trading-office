@@ -15,24 +15,30 @@ export class AutomationService implements OnModuleDestroy {
   private readonly lastTradeAt=new Map<string,number>();
   private releaseRunnerLock?: () => Promise<void>;
   constructor(private readonly agents:AgentsService,private readonly market:MarketDataService,private readonly orders:OrdersService,private readonly office:OfficeService,private readonly persistence:PersistenceService){}
-  private assertSupportedAccount(accountId:string):void{if(accountId!=='default-paper')throw new Error('Automation is not enabled for this account until portfolio, order and runner state are fully isolated.');}
-  onModuleDestroy():void{this.stop();}
-  status(accountId='default-paper'):AutomationStatus{this.assertSupportedAccount(accountId);return{running:this.running,mode:'PAPER',marketSource:this.market.getSnapshot().source,intervalMs:CYCLE_INTERVAL_MS,cycles:this.cycles,signals:this.signals,ordersSubmitted:this.ordersSubmitted,lastCycleAt:this.lastCycleAt,lastError:this.lastError};}
+  onModuleDestroy():void{this.stop(this.activeAccountId);}
+  status(accountId='default-paper'):AutomationStatus{
+    const belongsToAccount=this.activeAccountId===accountId;
+    const running=belongsToAccount&&this.running;
+    return {running,mode:'PAPER',marketSource:this.market.getSnapshot().source,intervalMs:CYCLE_INTERVAL_MS,
+      cycles:belongsToAccount?this.cycles:0,signals:belongsToAccount?this.signals:0,
+      ordersSubmitted:belongsToAccount?this.ordersSubmitted:0,
+      lastCycleAt:belongsToAccount?this.lastCycleAt:undefined,lastError:belongsToAccount?this.lastError:undefined};
+  }
   async start(accountId='default-paper'):Promise<AutomationStatus>{
-    this.assertSupportedAccount(accountId);
     if(this.running){if(this.activeAccountId!==accountId)throw new Error('A paper automation runner is already active for another account.');return this.status(accountId);}
-    if(this.office.isKillSwitchActive(this.activeAccountId))throw new Error('Deactivate the global paper kill switch before starting the strategy runner.');
+    if(this.office.isKillSwitchActive(accountId))throw new Error('Deactivate the global paper kill switch before starting the strategy runner.');
     if(!this.market.isFresh())throw new Error('Market data is not fresh. Wait for a healthy market feed before starting paper automation.');
     if(this.persistence.isEnabled()){
-      const release=await this.persistence.acquireAdvisoryLock('vto-paper-automation-runner');
+      const release=await this.persistence.acquireAdvisoryLock(`vto-paper-automation-runner:${accountId}`);
       if(!release)throw new Error('Paper automation is already running on another API instance.');
       this.releaseRunnerLock=release;
     }
+    if(this.activeAccountId!==accountId){this.cycles=0;this.signals=0;this.ordersSubmitted=0;this.lastCycleAt=undefined;this.lastTradeAt.clear();}
     this.activeAccountId=accountId;this.running=true;this.lastError=undefined;
     this.office.addEvent('AUTOMATION_STARTED','Automated strategy runner started in PAPER mode. All orders remain simulated.',undefined,accountId);
     void this.runCycle();this.timer=setInterval(()=>void this.runCycle(),CYCLE_INTERVAL_MS);return this.status(accountId);
   }
-  stop(accountId='default-paper'):AutomationStatus{this.assertSupportedAccount(accountId);if(this.timer)clearInterval(this.timer);this.timer=undefined;this.running=false;const release=this.releaseRunnerLock;this.releaseRunnerLock=undefined;if(release)void release().catch(error=>console.error('VTO automation lock release failed',error));return this.status(accountId);}
+  stop(accountId='default-paper'):AutomationStatus{if(!this.running||this.activeAccountId!==accountId)return this.status(accountId);if(this.timer)clearInterval(this.timer);this.timer=undefined;this.running=false;const release=this.releaseRunnerLock;this.releaseRunnerLock=undefined;if(release)void release().catch(error=>console.error('VTO automation lock release failed',error));return this.status(accountId);}
   private async runCycle():Promise<void>{
     if(!this.running||this.cycleInProgress)return;this.cycleInProgress=true;
     try{await this.executeCycle();}
