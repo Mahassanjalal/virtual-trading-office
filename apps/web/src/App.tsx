@@ -5,16 +5,16 @@ import { useEffect, useMemo, useState } from 'react';
 import { vtoApi, type ApiAgent, type ApiEvent, type ApiHealth, type ApiPortfolio } from './api';
 
 type AgentStatus = 'ACTIVE' | 'WATCHING' | 'PAUSED' | 'STOPPED';
-type Trader = { id:string; name:string; symbol:string; strategy:string; status:AgentStatus; pnl:number; color:string };
+type Trader = { id:string; name:string; symbol:string; strategy:string; status:AgentStatus; pnl:number; riskBudgetUsd:number; color:string };
 const demoTraders:Trader[]=[
- {id:'agent-01',name:'Atlas',symbol:'BTC/USD',strategy:'Trend following',status:'ACTIVE',pnl:128.42,color:'#58d6bd'},
- {id:'agent-02',name:'Nova',symbol:'ETH/USD',strategy:'Momentum',status:'ACTIVE',pnl:86.18,color:'#a78bfa'},
- {id:'agent-03',name:'Sage',symbol:'SOL/USD',strategy:'Mean reversion',status:'WATCHING',pnl:24.60,color:'#fbbf24'},
- {id:'agent-04',name:'Orion',symbol:'BTC/USD',strategy:'Breakout',status:'ACTIVE',pnl:-18.75,color:'#60a5fa'},
- {id:'agent-05',name:'Mira',symbol:'ETH/USD',strategy:'Volatility filter',status:'PAUSED',pnl:41.32,color:'#fb7185'},
- {id:'agent-06',name:'Zen',symbol:'SOL/USD',strategy:'Trend confirmation',status:'ACTIVE',pnl:57.90,color:'#34d399'},
- {id:'agent-07',name:'Quinn',symbol:'BTC/USD',strategy:'Paper scalper',status:'WATCHING',pnl:12.04,color:'#f97316'},
- {id:'agent-08',name:'Echo',symbol:'ETH/USD',strategy:'RSI signals',status:'ACTIVE',pnl:69.50,color:'#38bdf8'},
+ {id:'agent-01',name:'Atlas',symbol:'BTC/USD',strategy:'Trend following',status:'ACTIVE',pnl:128.42,riskBudgetUsd:500,color:'#58d6bd'},
+ {id:'agent-02',name:'Nova',symbol:'ETH/USD',strategy:'Momentum',status:'ACTIVE',pnl:86.18,riskBudgetUsd:500,color:'#a78bfa'},
+ {id:'agent-03',name:'Sage',symbol:'SOL/USD',strategy:'Mean reversion',status:'WATCHING',pnl:24.60,riskBudgetUsd:500,color:'#fbbf24'},
+ {id:'agent-04',name:'Orion',symbol:'BTC/USD',strategy:'Breakout',status:'ACTIVE',pnl:-18.75,riskBudgetUsd:500,color:'#60a5fa'},
+ {id:'agent-05',name:'Mira',symbol:'ETH/USD',strategy:'Volatility filter',status:'PAUSED',pnl:41.32,riskBudgetUsd:500,color:'#fb7185'},
+ {id:'agent-06',name:'Zen',symbol:'SOL/USD',strategy:'Trend confirmation',status:'ACTIVE',pnl:57.90,riskBudgetUsd:500,color:'#34d399'},
+ {id:'agent-07',name:'Quinn',symbol:'BTC/USD',strategy:'Paper scalper',status:'WATCHING',pnl:12.04,riskBudgetUsd:500,color:'#f97316'},
+ {id:'agent-08',name:'Echo',symbol:'ETH/USD',strategy:'RSI signals',status:'ACTIVE',pnl:69.50,riskBudgetUsd:500,color:'#38bdf8'},
 ];
 const colors = new Map(demoTraders.map(t=>[t.id,t.color]));
 function mapAgent(agent:ApiAgent):Trader{return {...agent,pnl:0,color:colors.get(agent.id)??'#58d6bd'};}
@@ -85,7 +85,7 @@ export default function App(){
   </div><aside className="side-panel">
    <div className="panel-title"><div><strong>Trader profile</strong><span>Selected virtual agent</span></div><small>{current.id}</small></div>
    <div className="profile-card"><div className="avatar" style={{background:current.color}}><Bot size={24}/></div><div><strong>{current.name}</strong><span>{current.strategy}</span><small>{current.symbol}</small></div><em className={`status-pill ${current.status.toLowerCase()}`}>{current.status}</em></div>
-   <div className="profile-stats"><div><span>Session P&amp;L</span><strong className={apiOnline?'':'positive'}>{apiOnline?'Ledger-linked':'Demo sample'} </strong></div><div><span>Execution</span><strong>Paper only</strong></div><div><span>Risk budget</span><strong>${current.id.startsWith('agent-')?'500.00':'250.00'}</strong></div></div>
+   <div className="profile-stats"><div><span>Session P&amp;L</span><strong className={apiOnline?'':'positive'}>{apiOnline?'Ledger-linked':'Demo sample'} </strong></div><div><span>Execution</span><strong>Paper only</strong></div><div><span>Risk budget</span><strong>${current.riskBudgetUsd.toFixed(2)}</strong></div></div>
    <div className="panel-title activity-title"><div><strong><Activity size={15}/> Office activity</strong><span>{apiOnline?'Latest backend events':'Illustrative demo events'}</span></div></div>
    <div className="activity-list">{apiOnline&&apiEvents.length>0?apiEvents.slice(0,4).map(event=><div key={event.id}><i className={`event-dot ${event.type.includes('REJECT')?'red':event.type.includes('FILL')?'green':'blue'}`}/><section><strong>{event.agentId??'Office system'} · {event.type}</strong><p>{event.message}</p><small>{new Date(event.timestamp).toLocaleTimeString()} · paper API</small></section></div>):<><div><i className="event-dot green"/><section><strong>Atlas · BTC/USD</strong><p>Trend signal observed. Demo only; no strategy runner yet.</p><small>Sample event</small></section></div><div><i className="event-dot blue"/><section><strong>Nova · ETH/USD</strong><p>Monitoring momentum confirmation.</p><small>Sample event</small></section></div><div><i className="event-dot yellow"/><section><strong>Sage · SOL/USD</strong><p>No trade. Waiting for strategy conditions.</p><small>Sample event</small></section></div><div><i className="event-dot red"/><section><strong>Risk supervisor</strong><p>Live execution is locked. Paper mode enforced.</p><small>System policy</small></section></div></>}</div>
    <div className="safety-note"><ShieldCheck size={16}/><span><strong>{apiOnline?'Backend paper safety':'Demo safety guard'} enabled</strong><small>{apiOnline?'API state is in-memory. No market data, broker connection, or real orders.':'Synthetic data only. API offline; no exchange connection or real orders.'}</small></span></div>
