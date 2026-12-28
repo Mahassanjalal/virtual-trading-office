@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Param, Post, Req, UnauthorizedException } from '@nestjs/common';
+import { Body, Controller, Delete, Param, ParseUUIDPipe, Post, Req, UnauthorizedException } from '@nestjs/common';
 import type { Request } from 'express';
 import { AuthService } from './auth.service';
 import { Public } from './public.decorator';
@@ -32,7 +32,7 @@ export class AuthController {
 
   @Roles('OWNER','ADMIN')
   @Delete('members/:userId')
-  removeAccountMember(@Req() request: Request, @Param('userId') userId: string) {
+  removeAccountMember(@Req() request: Request, @Param('userId', new ParseUUIDPipe()) userId: string) {
     const user=(request as Request & {user:AuthenticatedUser}).user;
     return this.auth.removeAccountMember(user,userId);
   }
