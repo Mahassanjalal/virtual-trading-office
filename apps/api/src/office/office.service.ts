@@ -130,8 +130,8 @@ export class OfficeService implements OnModuleInit {
     state.realizedPnl = Number(normalized.balance.realized_pnl_usd);
     state.ordersToday = normalized.balance.orders_today;
     state.killSwitchActive = normalized.balance.kill_switch_active;
-    state.positions = normalized.positions.map(row => [row.owner_key + '::' + row.symbol, Number(row.quantity)]);
-    state.averageEntry = normalized.positions.map(row => [row.owner_key + '::' + row.symbol, Number(row.average_entry_price)]);
+    state.positions = normalized.positions.map(row => [row.owner_key + '::' + row.symbol, Number(row.quantity)] as [string, number]);
+    state.averageEntry = normalized.positions.map(row => [row.owner_key + '::' + row.symbol, Number(row.average_entry_price)] as [string, number]);
   }
 
   private ledgerSnapshot(accountId: string): OfficeLedgerState {
