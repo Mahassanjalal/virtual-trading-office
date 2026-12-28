@@ -19,18 +19,23 @@ export class OrdersService implements OnModuleInit {
     private readonly tradingRepository: TradingRepository,
   ) {}
 
+  private assertSupportedAccount(accountId: string): void {
+    if (accountId !== 'default-paper') throw new BadRequestException('This account is not enabled for trading operations. Account-scoped portfolio and automation state is not yet available.');
+  }
+
   async onModuleInit(): Promise<void> {
     if (this.tradingRepository.isEnabled()) await this.tradingRepository.reconcileOrderState('default-paper');
     const saved = this.tradingRepository.isEnabled()
-      ? await this.tradingRepository.listOrders(2000)
+      ? await this.tradingRepository.listOrders(2000, 'default-paper')
       : await this.persistence.load<PaperOrder[]>('orders.history') ?? [];
     this.orders.push(...saved.slice(0, 2000));
     this.orders.forEach(order => this.idempotency.set(order.proposal.idempotencyKey, order));
   }
 
-  async refresh(): Promise<void> {
+  async refresh(accountId = 'default-paper'): Promise<void> {
+    this.assertSupportedAccount(accountId);
     if (!this.tradingRepository.isEnabled()) return;
-    const latest = await this.tradingRepository.listOrders(2000);
+    const latest = await this.tradingRepository.listOrders(2000, accountId);
     this.orders.splice(0,this.orders.length,...latest);
     this.idempotency.clear();
     this.orders.forEach(order => this.idempotency.set(order.proposal.idempotencyKey,order));
@@ -39,19 +44,21 @@ export class OrdersService implements OnModuleInit {
   private persist(): Promise<void> {
     return this.persistence.save('orders.history', this.orders.slice(0, 2000));
   }
-  list(): PaperOrder[] { return this.orders.slice(0, 100); }
-  listForAgent(agentId: string): PaperOrder[] {
+  list(accountId = 'default-paper'): PaperOrder[] { this.assertSupportedAccount(accountId); return this.orders.slice(0, 100); }
+  listForAgent(agentId: string, accountId = 'default-paper'): PaperOrder[] {
+    this.assertSupportedAccount(accountId);
     return this.orders.filter(order => order.proposal.agentId === agentId).slice(0, 2000);
   }
 
-  async submit(proposal: OrderProposal): Promise<PaperOrder> {
+  async submit(proposal: OrderProposal, accountId = 'default-paper'): Promise<PaperOrder> {
+    this.assertSupportedAccount(accountId);
     const prior = this.idempotency.get(proposal.idempotencyKey);
     if (prior) return prior;
 
     let agentRiskBudgetUsd = 500;
     let agent: Awaited<ReturnType<AgentsService['get']>> | undefined;
     if (proposal.agentId) {
-      agent = await this.agents.get(proposal.agentId,'default-paper');
+      agent = await this.agents.get(proposal.agentId,accountId);
       agentRiskBudgetUsd = agent.riskBudgetUsd;
       if (agent.status !== 'ACTIVE') throw new BadRequestException('Orders can only be submitted by an ACTIVE agent');
       if (agent.symbol !== proposal.symbol) throw new BadRequestException('Order symbol does not match the agent watch symbol');
@@ -85,7 +92,7 @@ export class OrdersService implements OnModuleInit {
         throw new BadRequestException('Resting paper orders must use orderType=LIMIT and timeInForce=GTC.');
       }
       if (!this.tradingRepository.isEnabled()) throw new BadRequestException('Resting paper orders require PostgreSQL persistence.');
-      const result = await this.tradingRepository.submitPendingOrder({ proposal, risk, agent });
+      const result = await this.tradingRepository.submitPendingOrder({ accountId, proposal, risk, agent });
       this.orders.unshift(result);
       this.idempotency.set(proposal.idempotencyKey, result);
       if (result.status === 'PENDING') this.office.recordCommittedPendingOrder();
@@ -98,7 +105,7 @@ export class OrdersService implements OnModuleInit {
     if (this.tradingRepository.isEnabled()) {
       const fee = risk.approved ? execution.feeUsd : 0;
       const result = await this.tradingRepository.submitPaperOrder({
-        proposal, risk, fillPrice, notionalUsd: notional, feeUsd: fee, agent,
+        accountId, proposal, risk, fillPrice, notionalUsd: notional, feeUsd: fee, agent,
       });
       const order = result.order;
       if (result.committed) {
@@ -129,9 +136,10 @@ export class OrdersService implements OnModuleInit {
     void this.persist().catch(error => console.error('VTO order persistence failed', error));
     return filled;
   }
-  async applyFill(orderId: string, quantity: number, referencePrice: number): Promise<PaperOrder> {
+  async applyFill(orderId: string, quantity: number, referencePrice: number, accountId = 'default-paper'): Promise<PaperOrder> {
+    this.assertSupportedAccount(accountId);
     if (!this.tradingRepository.isEnabled()) throw new BadRequestException('Resting paper orders require PostgreSQL.');
-    const order = this.orders.find(item => item.id === orderId) ?? (await this.tradingRepository.listOrders(2000)).find(item => item.id === orderId);
+    const order = this.orders.find(item => item.id === orderId) ?? (await this.tradingRepository.listOrders(2000, accountId)).find(item => item.id === orderId);
     if (!order) throw new BadRequestException('Paper order not found.');
     if (order.status !== 'PENDING' && order.status !== 'PARTIALLY_FILLED') throw new BadRequestException('Only open paper orders can receive fills.');
     if (order.proposal.side === 'BUY' && referencePrice > order.proposal.limitPrice) throw new BadRequestException('Buy limit cannot fill above its limit price.');
@@ -141,7 +149,7 @@ export class OrdersService implements OnModuleInit {
     if (order.proposal.side === 'SELL' && execution.fillPrice < order.proposal.limitPrice) throw new BadRequestException('Simulated slippage would breach the sell limit.');
     let updated: PaperOrder;
     try {
-      updated = await this.tradingRepository.applyPaperFill(orderId, quantity, execution.fillPrice, execution.feeUsd);
+      updated = await this.tradingRepository.applyPaperFill(orderId, quantity, execution.fillPrice, execution.feeUsd, accountId);
     } catch (error) {
       throw new BadRequestException(error instanceof Error ? error.message : 'Paper fill failed.');
     }
@@ -153,10 +161,11 @@ export class OrdersService implements OnModuleInit {
     return updated;
   }
 
-  async cancel(orderId: string, reason?: string): Promise<PaperOrder> {
+  async cancel(orderId: string, reason?: string, accountId = 'default-paper'): Promise<PaperOrder> {
+    this.assertSupportedAccount(accountId);
     if (!this.tradingRepository.isEnabled()) throw new BadRequestException('Order cancellation requires PostgreSQL.');
     let updated: PaperOrder;
-    try { updated = await this.tradingRepository.cancelOpenOrder(orderId, reason); }
+    try { updated = await this.tradingRepository.cancelOpenOrder(orderId, reason, accountId); }
     catch (error) { throw new BadRequestException(error instanceof Error ? error.message : 'Order cancellation failed.'); }
     const index = this.orders.findIndex(item => item.id === orderId);
     if (index >= 0) this.orders[index] = updated; else this.orders.unshift(updated);
@@ -165,7 +174,8 @@ export class OrdersService implements OnModuleInit {
     return updated;
   }
 
-  async matchOpenOrders(getMarketPrice: (symbol: string) => number): Promise<number> {
+  async matchOpenOrders(getMarketPrice: (symbol: string) => number, accountId = 'default-paper'): Promise<number> {
+    this.assertSupportedAccount(accountId);
     if (!this.tradingRepository.isEnabled()) return 0;
     let fills = 0;
     const openOrders = this.orders.filter(order => order.status === 'PENDING' || order.status === 'PARTIALLY_FILLED');
@@ -181,7 +191,7 @@ export class OrdersService implements OnModuleInit {
       const candidate = Math.floor(remaining * 0.25 * 1_000_000) / 1_000_000;
       const quantity = candidate < 0.000001 ? remaining : candidate;
       try {
-        await this.applyFill(order.id, quantity, marketPrice);
+        await this.applyFill(order.id, quantity, marketPrice, accountId);
         fills += 1;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
