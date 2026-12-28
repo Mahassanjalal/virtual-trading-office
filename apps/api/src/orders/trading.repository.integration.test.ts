@@ -1,0 +1,108 @@
+import 'reflect-metadata';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { PersistenceService } from '../persistence/persistence.service';
+import { TradingRepository } from './trading.repository';
+
+const enabled = Boolean(process.env.DATABASE_URL);
+const accountIds: string[] = [];
+let persistence: PersistenceService;
+let repository: TradingRepository;
+
+async function createAccount(startingCash = 10000): Promise<string> {
+  const accountId = `it-${randomUUID()}`;
+  await persistence.transaction(async client => {
+    await client.query(`INSERT INTO vto_accounts(account_id,mode,currency) VALUES($1,'PAPER','USD')`, [accountId]);
+    await client.query(
+      'INSERT INTO vto_account_balances(account_id,starting_cash_usd,cash_usd) VALUES($1,$2,$2)',
+      [accountId,startingCash],
+    );
+  });
+  accountIds.push(accountId);
+  return accountId;
+}
+
+function orderInput(accountId: string, idempotencyKey: string, notional = 100): Parameters<TradingRepository['submitPaperOrder']>[0] {
+  return {
+    accountId,
+    proposal: {
+      symbol: 'BTC/USD', side: 'BUY', quantity: notional / 10000,
+      limitPrice: 10000, idempotencyKey,
+    },
+    risk: { approved: true, reasons: [], checkedAt: new Date().toISOString() },
+    fillPrice: 10000,
+    notionalUsd: notional,
+    feeUsd: 0,
+  };
+}
+
+describe.skipIf(!enabled)('PostgreSQL account isolation and concurrency', () => {
+  beforeAll(async () => {
+    persistence = new PersistenceService();
+    await persistence.onModuleInit();
+    repository = new TradingRepository(persistence);
+  });
+
+  afterAll(async () => {
+    if (persistence?.isEnabled() && accountIds.length) {
+      await persistence.transaction(async client => {
+        await client.query('DELETE FROM vto_ledger_entries WHERE account_id=ANY($1::text[])', [accountIds]);
+        await client.query('DELETE FROM vto_order_fills WHERE account_id=ANY($1::text[])', [accountIds]);
+        await client.query('DELETE FROM vto_events WHERE account_id=ANY($1::text[])', [accountIds]);
+        await client.query('DELETE FROM vto_orders WHERE account_id=ANY($1::text[])', [accountIds]);
+        await client.query('DELETE FROM vto_positions WHERE account_id=ANY($1::text[])', [accountIds]);
+        await client.query('DELETE FROM vto_audit_logs WHERE account_id=ANY($1::text[])', [accountIds]);
+        await client.query('DELETE FROM vto_strategy_proposals WHERE account_id=ANY($1::text[])', [accountIds]);
+        await client.query('DELETE FROM vto_account_memberships WHERE account_id=ANY($1::text[])', [accountIds]);
+        await client.query('DELETE FROM vto_agents WHERE account_id=ANY($1::text[])', [accountIds]);
+        await client.query('DELETE FROM vto_account_balances WHERE account_id=ANY($1::text[])', [accountIds]);
+        await client.query('DELETE FROM vto_accounts WHERE account_id=ANY($1::text[])', [accountIds]);
+      });
+    }
+    await persistence?.onModuleDestroy();
+  });
+
+  it('isolates orders, idempotency keys, balances and positions between accounts', async () => {
+    const accountA = await createAccount();
+    const accountB = await createAccount();
+    const sharedKey = `same-key-${randomUUID()}`;
+
+    const [a, b] = await Promise.all([
+      repository.submitPaperOrder(orderInput(accountA, sharedKey)),
+      repository.submitPaperOrder(orderInput(accountB, sharedKey)),
+    ]);
+
+    expect(a.committed).toBe(true);
+    expect(b.committed).toBe(true);
+    expect(a.order.id).not.toBe(b.order.id);
+    expect((await repository.listOrders(20, accountA)).map(order => order.id)).toEqual([a.order.id]);
+    expect((await repository.listOrders(20, accountB)).map(order => order.id)).toEqual([b.order.id]);
+
+    const balances = await persistence.transaction(client => client.query<{account_id:string;cash_usd:string}>(
+      'SELECT account_id,cash_usd::text FROM vto_account_balances WHERE account_id=ANY($1::text[]) ORDER BY account_id',
+      [[accountA,accountB]],
+    ));
+    expect(balances.rows).toHaveLength(2);
+    expect(balances.rows.every(row => Number(row.cash_usd) === 9900)).toBe(true);
+
+    const positions = await persistence.transaction(client => client.query<{account_id:string;quantity:string}>(
+      'SELECT account_id,quantity::text FROM vto_positions WHERE account_id=ANY($1::text[]) ORDER BY account_id',
+      [[accountA,accountB]],
+    ));
+    expect(positions.rows).toHaveLength(2);
+    expect(positions.rows.every(row => Number(row.quantity) === 0.01)).toBe(true);
+  });
+
+  it('serializes concurrent submissions against one account cash balance', async () => {
+    const accountId = await createAccount(10000);
+    const [first, second] = await Promise.all([
+      repository.submitPaperOrder(orderInput(accountId, `concurrent-a-${randomUUID()}`, 6000)),
+      repository.submitPaperOrder(orderInput(accountId, `concurrent-b-${randomUUID()}`, 6000)),
+    ]);
+    expect([first.order.status, second.order.status].sort()).toEqual(['FILLED','REJECTED']);
+    const balance = await persistence.transaction(client => client.query<{cash_usd:string}>(
+      'SELECT cash_usd::text FROM vto_account_balances WHERE account_id=$1', [accountId],
+    ));
+    expect(Number(balance.rows[0].cash_usd)).toBe(4000);
+  });
+});
