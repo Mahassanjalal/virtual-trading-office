@@ -14,7 +14,7 @@ A private, safety-first trading workstation prototype with a 3D virtual office, 
 - Long-only paper orders with allowlists, notional/order/loss checks, idempotency, fees, fixed spread and slippage.
 - When PostgreSQL is configured, normalized transactional writes for paper orders, fills, cash balances, ledger entries and positions. Account balance row locking serializes account writes; database uniqueness enforces account-scoped idempotency.
 - Ordered SQL migrations with legacy JSONB paper-account balance/position/order backfill.
-- In-memory/JSONB fallback remains available when PostgreSQL is not configured.
+- Without PostgreSQL, the app uses an in-memory development fallback; with PostgreSQL, agent registry, events and kill-switch state still use JSONB snapshots.
 
 ## Important limitations
 - PostgreSQL trading writes currently target one seeded account, `default-paper`. Authentication, multi-user account isolation and RBAC are not implemented; do not expose the API publicly.
