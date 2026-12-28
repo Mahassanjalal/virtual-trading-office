@@ -5,23 +5,24 @@ A private, safety-first trading workstation prototype with a 3D virtual office, 
 > **Simulation only:** live trading and broker/exchange execution are not implemented. Public market data is not an execution connection, and simulated performance is not evidence of profitability or future performance.
 
 ## Implemented
-- React/Vite/Three.js virtual office with selectable agent desks, portfolio view, event journal and operator kill switch.
+- React/Vite/Three.js virtual office with agent desks, portfolio view, event journal and operator kill switch.
 - NestJS API and shared TypeScript contracts.
 - Public Binance BTC/USD, ETH/USD and SOL/USD quote polling with provider health and stale-feed detection.
-- Binance historical OHLC ingestion endpoint for 1m, 5m, 15m, 1h, 4h and 1d candles, validation and persisted candle batches.
-- Real OHLC candlestick chart with symbol/timeframe selectors; sampled REST refresh plus live price updates over Socket.IO/WebSocket.
-- Socket.IO market namespace with reconnect/backoff in the browser; REST remains the historical data and fallback path.
-- Deterministic EMA, momentum, RSI/mean-reversion, breakout and volatility strategies; operator must explicitly start the paper runner.
+- Binance historical OHLC ingestion for 1m, 5m, 15m, 1h, 4h and 1d candles.
+- Exchange OHLC candlestick chart and Socket.IO live tick updates with automatic browser reconnection and REST fallback.
+- Deterministic EMA, momentum, RSI/mean-reversion, breakout and volatility strategies; paper runner requires explicit operator start.
 - Long-only paper orders with allowlists, notional/order/loss checks, idempotency, fees, fixed spread and slippage.
-- Per-agent activity analytics and historical candle backtesting.
+- When PostgreSQL is configured, normalized transactional writes for paper orders, fills, cash balances, ledger entries and positions. Account balance row locking serializes account writes; database uniqueness enforces account-scoped idempotency.
+- Ordered SQL migrations with legacy JSONB paper-account balance/position/order backfill.
+- In-memory/JSONB fallback remains available when PostgreSQL is not configured.
 
 ## Important limitations
-- Historical candles are fetched from Binance on demand through the API; scheduled backfill, gap repair, provider failover and durable normalized candle storage remain outstanding.
-- Socket.IO broadcasts current market ticks; the browser reconnects automatically and uses REST refresh as fallback. Multi-instance pub/sub fan-out and operational telemetry are not implemented.
-- Paper execution is still a simplified immediate fill model. Partial fills, order-book depth, size impact, queue priority, latency and funding are not yet modeled.
-- PostgreSQL still uses JSONB snapshots for live services. Normalized schema files are groundwork only; repository-backed atomic order/ledger/position transactions and multi-instance concurrency are not implemented.
-- Authentication, account isolation and RBAC are not implemented. Keep the API local/private.
-- Walk-forward evaluation, benchmark comparisons, AI research proposals, broker sandbox integration and live execution gates remain outstanding.
+- PostgreSQL trading writes currently target one seeded account, `default-paper`. Authentication, multi-user account isolation and RBAC are not implemented; do not expose the API publicly.
+- Agent registry, event journal and operator kill-switch state still use the existing snapshot persistence. The normalized trading repository is not yet a complete replacement for all application persistence.
+- Partial fills and pending/partial/cancelled order transitions are not implemented. Current paper orders are immediate all-or-nothing simulated fills.
+- Historical candles are fetched on demand; scheduled backfill, gap repair and provider failover remain outstanding.
+- Socket.IO is single-process; multi-instance pub/sub, operational metrics, tracing and alerting remain outstanding.
+- Walk-forward evaluation, benchmark comparisons, AI research proposals, broker sandbox integration and separately gated live execution remain outstanding.
 - No AI/LLM agent can execute orders, no broker adapter exists, and live trading remains disabled.
 
 ## Local development
@@ -52,4 +53,4 @@ pnpm build
 - [API reference](apps/api/README.md)
 - [Coding agent instructions](AGENTS.md)
 
-GitHub Actions CI is temporarily disabled at the repository owner's request. Do not restore it until explicitly asked.
+GitHub Actions CI is disabled at the repository owner's request. Do not restore it until explicitly asked.
