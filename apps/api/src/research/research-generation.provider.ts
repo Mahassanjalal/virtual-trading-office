@@ -32,7 +32,7 @@ export class ResearchProviderError extends Error {
 @Injectable()
 export class ResearchGenerationProvider {
   async generate(input: ResearchGenerationInput): Promise<ResearchGenerationResult> {
-    const apiKey = process.env.VTO_RESEARCH_API_KEY ?? process.env.OPENAI_API_KEY;
+    const apiKey = process.env.VTO_RESEARCH_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim();
     if (!apiKey) throw new ServiceUnavailableException('AI research generation is not configured.');
     const model = process.env.VTO_RESEARCH_MODEL ?? 'gpt-4.1-mini';
     const allowedModels = (process.env.VTO_RESEARCH_ALLOWED_MODELS ?? 'gpt-4.1-mini')
