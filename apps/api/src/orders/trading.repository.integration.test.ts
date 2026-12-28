@@ -107,4 +107,27 @@ describe.skipIf(!enabled)('PostgreSQL account isolation and concurrency', () => 
     ));
     expect(Number(balance.rows[0].cash_usd)).toBe(4000);
   });
+
+  it('keeps kill-switch enforcement isolated to the selected account', async () => {
+    const accountA = await createAccount();
+    const accountB = await createAccount();
+    await db().transaction(client => client.query(
+      'UPDATE vto_account_balances SET kill_switch_active=TRUE WHERE account_id=$1', [accountA],
+    ));
+
+    const [blocked, allowed] = await Promise.all([
+      trading().submitPaperOrder(orderInput(accountA, `kill-a-${randomUUID()}`)),
+      trading().submitPaperOrder(orderInput(accountB, `kill-b-${randomUUID()}`)),
+    ]);
+
+    expect(blocked.order.status).toBe('REJECTED');
+    expect(blocked.order.risk.reasons).toContain('KILL_SWITCH_ACTIVE');
+    expect(allowed.order.status).toBe('FILLED');
+    const balances = await db().transaction(client => client.query<{account_id:string;cash_usd:string}>(
+      'SELECT account_id,cash_usd::text FROM vto_account_balances WHERE account_id=ANY($1::text[])',
+      [[accountA,accountB]],
+    ));
+    expect(Number(balances.rows.find(row => row.account_id === accountA)?.cash_usd)).toBe(10000);
+    expect(Number(balances.rows.find(row => row.account_id === accountB)?.cash_usd)).toBe(9900);
+  });
 });
