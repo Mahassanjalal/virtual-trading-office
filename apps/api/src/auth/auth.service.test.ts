@@ -75,4 +75,33 @@ describe('AuthService', () => {
     const membershipLookup = calls.find(call => call.sql.includes('SELECT u.user_id,m.account_id'));
     expect(membershipLookup?.params).toEqual(['paper-12345678-1234-1234-1234-123456789012', 'owner@example.com']);
   });
+
+  it('provisions a paper account and grants its creator owner membership atomically', async () => {
+    const calls: string[] = [];
+    const query = vi.fn(async (sql: string) => { calls.push(sql); return { rows: [], rowCount: 1 }; });
+    const persistence = {
+      isEnabled: () => true,
+      transaction: async (work: (client: PoolClient) => Promise<unknown>) =>
+        work({ query } as unknown as PoolClient),
+    } as unknown as PersistenceService;
+    const service = new AuthService(persistence);
+    const account = await service.createAccount({
+      userId: 'owner-1', accountId: 'default-paper', email: 'owner@example.com', role: 'OWNER',
+    });
+    expect(account.accountId).toMatch(/^paper-/);
+    expect(account.mode).toBe('PAPER');
+    expect(account.startingCash).toBeGreaterThan(0);
+    expect(calls.some(sql => sql.includes('INSERT INTO vto_accounts'))).toBe(true);
+    expect(calls.some(sql => sql.includes('INSERT INTO vto_account_balances'))).toBe(true);
+    expect(calls.some(sql => sql.includes('INSERT INTO vto_account_memberships'))).toBe(true);
+    expect(calls.some(sql => sql.includes('PAPER_ACCOUNT_CREATED'))).toBe(true);
+  });
+
+  it('does not allow non-owners to provision paper accounts', async () => {
+    const persistence = { isEnabled: () => true } as unknown as PersistenceService;
+    const service = new AuthService(persistence);
+    await expect(service.createAccount({
+      userId: 'operator-1', accountId: 'default-paper', email: 'operator@example.com', role: 'OPERATOR',
+    })).rejects.toThrow(/Only an owner/);
+  });
 });
