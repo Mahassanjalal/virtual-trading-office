@@ -87,6 +87,7 @@ export class OrdersService implements OnModuleInit {
       const result = await this.tradingRepository.submitPendingOrder({ proposal, risk, agent });
       this.orders.unshift(result);
       this.idempotency.set(proposal.idempotencyKey, result);
+      if (result.status === 'PENDING') this.office.recordCommittedPendingOrder();
       this.office.addEvent(result.status === 'PENDING' ? 'PAPER_ORDER_PENDING' : 'ORDER_REJECTED',
         result.status === 'PENDING' ? `Resting ${proposal.side} limit order queued for paper execution at ${proposal.limitPrice}.` : `Resting paper order rejected: ${result.risk.reasons.join(', ')}`,
         proposal.agentId);

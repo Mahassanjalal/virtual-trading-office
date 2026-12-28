@@ -133,6 +133,7 @@ export class OfficeService implements OnModuleInit {
     }
     this.fees += fee; if (countOrder) this.ordersToday += 1;
   }
+  recordCommittedPendingOrder(): void { this.ordersToday += 1; }
   recordFill(symbol: string, agentId: string | undefined, side: 'BUY' | 'SELL', quantity: number, price: number, fee: number): void {
     this.applyFillToMemory(symbol, agentId, side, quantity, price, fee);
     void this.persistLedger().catch(error => console.error('VTO ledger persistence failed', error));

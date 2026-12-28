@@ -252,7 +252,7 @@ export class TradingRepository {
         [id,ACCOUNT_ID,proposal.agentId??null,proposal.idempotencyKey,proposal.symbol,proposal.side,
           proposal.quantity,proposal.limitPrice,status,JSON.stringify(finalRisk)],
       );
-      await client.query('UPDATE vto_account_balances SET orders_today=orders_today+1,version=version+1,updated_at=NOW() WHERE account_id=$1',[ACCOUNT_ID]);
+      await client.query('UPDATE vto_account_balances SET orders_today=orders_today+CASE WHEN $2=\'PENDING\' THEN 1 ELSE 0 END,version=version+1,updated_at=NOW() WHERE account_id=$1',[ACCOUNT_ID,status]);
       const result = await client.query<OrderRow>(
         `SELECT order_id,agent_id,idempotency_key,symbol,side,quantity::text,limit_price::text,fill_price::text,
           fees_usd::text,status,risk_decision,created_at,filled_quantity::text
