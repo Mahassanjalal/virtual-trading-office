@@ -22,12 +22,12 @@ export class OrdersService {
       if (agent.status !== 'ACTIVE') throw new BadRequestException('Orders can only be submitted by an ACTIVE agent');
       if (agent.symbol !== proposal.symbol) throw new BadRequestException('Order symbol does not match the agent watch symbol');
     }
-    if (proposal.side === 'SELL' && this.office.heldQuantity(proposal.symbol) < proposal.quantity) {
+    if (proposal.side === 'SELL' && this.office.heldQuantity(proposal.symbol, proposal.agentId) < proposal.quantity) {
       throw new BadRequestException('Paper account does not hold enough units to sell; short selling is disabled');
     }
     const notional = calculateOrderNotional(proposal.quantity, proposal.limitPrice);
     const snapshot = this.office.getPortfolio();
-    const dailyLossUsd = Math.max(0, -snapshot.realizedPnl + snapshot.fees);
+    const dailyLossUsd = Math.max(0, snapshot.startingCash - snapshot.equity);
     const risk = evaluatePaperOrder(proposal, {
       killSwitchActive: this.office.isKillSwitchActive(), liveTradingEnabled: false,
       ordersToday: snapshot.ordersToday, dailyLossUsd,
@@ -51,7 +51,7 @@ export class OrdersService {
       return rejected;
     }
     const fee = Math.round(notional * PAPER_FEE_RATE * 100) / 100;
-    this.office.recordFill(proposal.symbol, proposal.side, proposal.quantity, proposal.limitPrice, fee);
+    this.office.recordFill(proposal.symbol, proposal.agentId, proposal.side, proposal.quantity, proposal.limitPrice, fee);
     const filled: PaperOrder = { id: randomUUID(), proposal, status: 'FILLED', mode: 'PAPER', notionalUsd: notional,
       feesUsd: fee, fillPrice: proposal.limitPrice, risk, createdAt };
     this.orders.unshift(filled);

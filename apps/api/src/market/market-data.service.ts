@@ -43,7 +43,7 @@ export class MarketDataService implements OnModuleInit, OnModuleDestroy {
       ticks.push(item);
     }
     this.lastUpdatedAt = timestamp;
-    this.office.addEvent('MARKET_SIM_TICK', 'Synthetic market prices updated. This is not live market data.');
+    if ((this.tickCounts.get('BTC/USD') ?? 0) % 12 === 0) this.office.addEvent('MARKET_SIM_TICK', 'Synthetic market prices updated. This is not live market data.');
     return ticks;
   }
   getPrice(symbol: string): number {

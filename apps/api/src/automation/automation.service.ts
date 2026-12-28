@@ -70,7 +70,7 @@ export class AutomationService implements OnModuleDestroy {
     const signal = evaluateStrategy(agent.strategy, history);
     if (signal.action === 'HOLD') return;
     this.signals += 1;
-    const held = this.office.heldQuantity(agent.symbol);
+    const held = this.office.heldQuantity(agent.symbol, agent.id);
     if (signal.action === 'BUY' && held > 0) return;
     if (signal.action === 'SELL' && held <= 0) return;
     const lastTrade = this.lastTradeAt.get(agent.id) ?? 0;

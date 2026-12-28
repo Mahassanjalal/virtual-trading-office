@@ -16,6 +16,7 @@ export class OfficeService {
   private readonly markPrices = new Map<string, number>();
   private readonly startedAt = Date.now();
 
+  private positionKey(agentId: string | undefined, symbol: string): string { return `${agentId ?? 'manual'}::${symbol}`; }
   isKillSwitchActive(): boolean { return this.killSwitchActive; }
   activateKillSwitch(): void {
     this.killSwitchActive = true;
@@ -36,11 +37,13 @@ export class OfficeService {
     if (Number.isFinite(price) && price > 0) this.markPrices.set(symbol, price);
   }
   getPositions(): PortfolioPosition[] {
-    return [...this.positions.entries()].filter(([, quantity]) => quantity !== 0).map(([symbol, quantity]) => {
-      const averageEntryPrice = this.averageEntry.get(symbol) ?? 0;
+    return [...this.positions.entries()].filter(([, quantity]) => quantity !== 0).map(([key, quantity]) => {
+      const [owner, symbol] = key.split('::');
+      const agentId = owner === 'manual' ? undefined : owner;
+      const averageEntryPrice = this.averageEntry.get(key) ?? 0;
       const markPrice = this.markPrices.get(symbol) ?? averageEntryPrice;
       return {
-        symbol, quantity, averageEntryPrice, markPrice,
+        agentId, symbol, quantity, averageEntryPrice, markPrice,
         marketValueUsd: Math.round(quantity * markPrice * 100) / 100,
         unrealizedPnlUsd: Math.round(quantity * (markPrice - averageEntryPrice) * 100) / 100,
       };
@@ -58,21 +61,25 @@ export class OfficeService {
       ordersToday: this.ordersToday, dailyLossLimitUsd: PAPER_DAILY_LOSS_LIMIT_USD, positions,
     };
   }
-  heldQuantity(symbol: string): number { return this.positions.get(symbol) ?? 0; }
-  averageEntryPriceFor(symbol: string): number { return this.averageEntry.get(symbol) ?? 0; }
-  recordFill(symbol: string, side: 'BUY' | 'SELL', quantity: number, price: number, fee: number): void {
-    const current = this.positions.get(symbol) ?? 0;
+  heldQuantity(symbol: string, agentId?: string): number {
+    if (agentId) return this.positions.get(this.positionKey(agentId, symbol)) ?? 0;
+    return [...this.positions.entries()].filter(([key]) => key.endsWith(`::${symbol}`)).reduce((sum, [, qty]) => sum + qty, 0);
+  }
+  averageEntryPriceFor(symbol: string, agentId?: string): number { return this.averageEntry.get(this.positionKey(agentId, symbol)) ?? 0; }
+  recordFill(symbol: string, agentId: string | undefined, side: 'BUY' | 'SELL', quantity: number, price: number, fee: number): void {
+    const key = this.positionKey(agentId, symbol);
+    const current = this.positions.get(key) ?? 0;
     if (side === 'BUY') {
       const nextQty = current + quantity;
-      const oldCost = current * (this.averageEntry.get(symbol) ?? price);
-      this.averageEntry.set(symbol, (oldCost + quantity * price) / nextQty);
-      this.positions.set(symbol, nextQty);
+      const oldCost = current * (this.averageEntry.get(key) ?? price);
+      this.averageEntry.set(key, (oldCost + quantity * price) / nextQty);
+      this.positions.set(key, nextQty);
       this.cash -= quantity * price + fee;
     } else {
-      this.realizedPnl += (price - (this.averageEntry.get(symbol) ?? price)) * quantity - fee;
+      this.realizedPnl += (price - (this.averageEntry.get(key) ?? price)) * quantity - fee;
       const remaining = current - quantity;
-      this.positions.set(symbol, remaining);
-      if (remaining <= 1e-9) { this.positions.delete(symbol); this.averageEntry.delete(symbol); }
+      if (remaining <= 1e-9) { this.positions.delete(key); this.averageEntry.delete(key); }
+      else this.positions.set(key, remaining);
       this.cash += quantity * price - fee;
     }
     this.fees += fee;
