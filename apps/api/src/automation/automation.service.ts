@@ -5,13 +5,14 @@ import { AgentsService } from '../agents/agents.service';
 import { MarketDataService } from '../market/market-data.service';
 import { OfficeService } from '../office/office.service';
 import { OrdersService } from '../orders/orders.service';
+import { PersistenceService } from '../persistence/persistence.service';
 const CYCLE_INTERVAL_MS=10000, TRADE_COOLDOWN_MS=120000, MAX_TARGET_NOTIONAL_USD=300;
 @Injectable()
 export class AutomationService implements OnModuleDestroy {
   private timer?:ReturnType<typeof setInterval>; private running=false; private cycleInProgress=false;
   private cycles=0; private signals=0; private ordersSubmitted=0; private lastCycleAt?:string; private lastError?:string;
   private readonly lastTradeAt=new Map<string,number>();
-  constructor(private readonly agents:AgentsService,private readonly market:MarketDataService,private readonly orders:OrdersService,private readonly office:OfficeService){}
+  constructor(private readonly agents:AgentsService,private readonly market:MarketDataService,private readonly orders:OrdersService,private readonly office:OfficeService,private readonly persistence:PersistenceService){}
   onModuleDestroy():void{this.stop();}
   status():AutomationStatus{return{running:this.running,mode:'PAPER',marketSource:this.market.getSnapshot().source,intervalMs:CYCLE_INTERVAL_MS,cycles:this.cycles,signals:this.signals,ordersSubmitted:this.ordersSubmitted,lastCycleAt:this.lastCycleAt,lastError:this.lastError};}
   start():AutomationStatus{
@@ -26,14 +27,21 @@ export class AutomationService implements OnModuleDestroy {
   private async runCycle():Promise<void>{
     if(!this.running||this.cycleInProgress)return;this.cycleInProgress=true;
     try{
-      if(this.office.isKillSwitchActive()){this.stop();return;}
-      if(!this.market.isFresh()){this.lastError='Market feed became stale; paper automation was stopped.';this.office.addEvent('AUTOMATION_MARKET_STALE',this.lastError);this.stop();return;}
-      await this.orders.refresh();
-      await this.orders.matchOpenOrders(symbol => this.market.getPrice(symbol));
-      for(const agent of this.agents.list().filter(item=>item.status==='ACTIVE')) await this.evaluateAgent(agent);
-      this.cycles+=1;this.lastCycleAt=new Date().toISOString();this.lastError=undefined;
+      if(this.persistence.isEnabled()){
+        const lock=await this.persistence.withAdvisoryLock('vto-paper-automation-cycle',()=>this.executeCycle());
+        if(!lock.acquired)return;
+      }else await this.executeCycle();
     }catch(error){this.lastError=error instanceof Error?error.message:String(error);this.office.addEvent('AUTOMATION_ERROR',this.lastError);}
     finally{this.cycleInProgress=false;}
+  }
+  private async executeCycle():Promise<void>{
+    if(!this.running)return;
+    if(this.office.isKillSwitchActive()){this.stop();return;}
+    if(!this.market.isFresh()){this.lastError='Market feed became stale; paper automation was stopped.';this.office.addEvent('AUTOMATION_MARKET_STALE',this.lastError);this.stop();return;}
+    await this.orders.refresh();
+    await this.orders.matchOpenOrders(symbol => this.market.getPrice(symbol));
+    for(const agent of this.agents.list().filter(item=>item.status==='ACTIVE')) await this.evaluateAgent(agent);
+    this.cycles+=1;this.lastCycleAt=new Date().toISOString();this.lastError=undefined;
   }
   private async evaluateAgent(agent:TradingAgent):Promise<void>{
     const history=this.market.getHistory(agent.symbol,100).map(tick=>tick.price);const signal=evaluateStrategy(agent.strategy,history);
