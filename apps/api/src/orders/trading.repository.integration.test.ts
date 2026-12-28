@@ -71,14 +71,14 @@ describe.skipIf(!enabled)('PostgreSQL account isolation and concurrency', () => 
 
     const [a, b] = await Promise.all([
       trading().submitPaperOrder(orderInput(accountA, sharedKey)),
-      repository.submitPaperOrder(orderInput(accountB, sharedKey)),
+      trading().submitPaperOrder(orderInput(accountB, sharedKey)),
     ]);
 
     expect(a.committed).toBe(true);
     expect(b.committed).toBe(true);
     expect(a.order.id).not.toBe(b.order.id);
     expect((await trading().listOrders(20, accountA)).map(order => order.id)).toEqual([a.order.id]);
-    expect((await repository.listOrders(20, accountB)).map(order => order.id)).toEqual([b.order.id]);
+    expect((await trading().listOrders(20, accountB)).map(order => order.id)).toEqual([b.order.id]);
 
     const balances = await db().transaction(client => client.query<{account_id:string;cash_usd:string}>(
       'SELECT account_id,cash_usd::text FROM vto_account_balances WHERE account_id=ANY($1::text[]) ORDER BY account_id',
@@ -87,7 +87,7 @@ describe.skipIf(!enabled)('PostgreSQL account isolation and concurrency', () => 
     expect(balances.rows).toHaveLength(2);
     expect(balances.rows.every(row => Number(row.cash_usd) === 9900)).toBe(true);
 
-    const positions = await persistence.transaction(client => client.query<{account_id:string;quantity:string}>(
+    const positions = await db().transaction(client => client.query<{account_id:string;quantity:string}>(
       'SELECT account_id,quantity::text FROM vto_positions WHERE account_id=ANY($1::text[]) ORDER BY account_id',
       [[accountA,accountB]],
     ));
@@ -98,11 +98,11 @@ describe.skipIf(!enabled)('PostgreSQL account isolation and concurrency', () => 
   it('serializes concurrent submissions against one account cash balance', async () => {
     const accountId = await createAccount(10000);
     const [first, second] = await Promise.all([
-      repository.submitPaperOrder(orderInput(accountId, `concurrent-a-${randomUUID()}`, 6000)),
-      repository.submitPaperOrder(orderInput(accountId, `concurrent-b-${randomUUID()}`, 6000)),
+      trading().submitPaperOrder(orderInput(accountId, `concurrent-a-${randomUUID()}`, 6000)),
+      trading().submitPaperOrder(orderInput(accountId, `concurrent-b-${randomUUID()}`, 6000)),
     ]);
     expect([first.order.status, second.order.status].sort()).toEqual(['FILLED','REJECTED']);
-    const balance = await persistence.transaction(client => client.query<{cash_usd:string}>(
+    const balance = await db().transaction(client => client.query<{cash_usd:string}>(
       'SELECT cash_usd::text FROM vto_account_balances WHERE account_id=$1', [accountId],
     ));
     expect(Number(balance.rows[0].cash_usd)).toBe(4000);
