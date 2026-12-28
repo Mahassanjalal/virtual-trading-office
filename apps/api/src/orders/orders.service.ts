@@ -44,6 +44,7 @@ export class OrdersService implements OnModuleInit {
   listForAgent(agentId:string,accountId='default-paper'): PaperOrder[] { return this.ordersFor(accountId).filter(order=>order.proposal.agentId===agentId).slice(0,2000); }
 
   async submit(proposal: OrderProposal, accountId = 'default-paper'): Promise<PaperOrder> {
+    await this.office.refreshAccount(accountId);
     const orders=this.ordersFor(accountId); const idempotency=this.idempotencyFor(accountId);
     const prior = idempotency.get(proposal.idempotencyKey);
     if (prior) return prior;
@@ -88,7 +89,7 @@ export class OrdersService implements OnModuleInit {
       const result = await this.tradingRepository.submitPendingOrder({ accountId, proposal, risk, agent });
       orders.unshift(result);
       idempotency.set(proposal.idempotencyKey, result);
-      if (result.status === 'PENDING') this.office.recordCommittedPendingOrder(accountId);
+      if (result.status === 'PENDING') await this.office.refreshAccount(accountId);
       this.office.addEvent(result.status === 'PENDING' ? 'PAPER_ORDER_PENDING' : 'ORDER_REJECTED',
         result.status === 'PENDING' ? `Resting ${proposal.side} limit order queued for paper execution at ${proposal.limitPrice}.` : `Resting paper order rejected: ${result.risk.reasons.join(', ')}`,
         proposal.agentId, accountId);
@@ -103,7 +104,7 @@ export class OrdersService implements OnModuleInit {
       const order = result.order;
       if (result.committed) {
         if (order.status === 'FILLED' && order.fillPrice !== null) {
-          this.office.recordCommittedFill(proposal.symbol, proposal.agentId, proposal.side, proposal.quantity, order.fillPrice, order.feesUsd, true, accountId);
+          await this.office.refreshAccount(accountId);
           this.office.addEvent('PAPER_FILL', `${proposal.side} ${proposal.quantity} ${proposal.symbol} filled in simulation at ${order.fillPrice.toFixed(2)} (reference ${proposal.limitPrice.toFixed(2)}). Fee ${order.feesUsd} USD.`, proposal.agentId, accountId);
         } else {
           this.office.addEvent('ORDER_REJECTED', `Paper order rejected: ${order.risk.reasons.join(', ')}`, proposal.agentId, accountId);
@@ -149,7 +150,7 @@ export class OrdersService implements OnModuleInit {
     const index = orders.findIndex(item => item.id === orderId);
     if (index >= 0) orders[index] = updated; else orders.unshift(updated);
     this.idempotencyFor(accountId).set(updated.proposal.idempotencyKey, updated);
-    this.office.recordCommittedFill(updated.proposal.symbol, updated.proposal.agentId, updated.proposal.side, quantity, execution.fillPrice, execution.feeUsd, false, accountId);
+    await this.office.refreshAccount(accountId);
     this.office.addEvent('PAPER_PARTIAL_FILL', `${updated.proposal.side} ${quantity} ${updated.proposal.symbol} simulated at ${execution.fillPrice}; order state ${updated.status}.`, updated.proposal.agentId, accountId);
     return updated;
   }
