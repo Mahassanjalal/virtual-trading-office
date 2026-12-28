@@ -108,7 +108,8 @@ export class AuthService implements OnModuleInit {
           `INSERT INTO vto_audit_logs(audit_id,account_id,actor_user_id,action,resource_type,resource_id,details)
            VALUES($1,$2,$3,'AUTH_USER_CREATED','USER',$4,$5::jsonb)`,
           [randomUUID(),actor.accountId,actor.userId,userId,JSON.stringify({email,role})]);
-        return result.rows[0];
+        const row=result.rows[0];
+        return { userId: row.user_id, accountId: row.account_id, email: row.email, role: row.role };
       });
     } catch(error) {
       if ((error as {code?:string})?.code==='23505') throw new ConflictException('A user with this email already exists in this paper account.');

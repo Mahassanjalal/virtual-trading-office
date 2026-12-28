@@ -8,7 +8,7 @@ const CHANNEL = 'vto_market_updates';
 @WebSocketGateway({ namespace: '/market', cors: { origin: process.env.WEB_ORIGIN ?? 'http://localhost:5173' }, transports: ['websocket', 'polling'] })
 export class MarketGateway implements OnGatewayInit, OnModuleDestroy {
   @WebSocketServer() private server?: Server;
-  private unsubscribe?: () => Promise<void>();
+  private unsubscribe?: () => Promise<void>;
 
   constructor(private readonly persistence: PersistenceService) {}
 
