@@ -7,7 +7,7 @@ import type { OfficeService } from '../office/office.service';
 import type { PersistenceService } from '../persistence/persistence.service';
 
 describe('AutomationService account metrics',()=>{
-  let service:AutomationService;
+  let service:AutomationService | undefined;
   const office={
     isKillSwitchActive:vi.fn(()=>false),addEvent:vi.fn(),
     refreshAccount:vi.fn(async()=>undefined),
