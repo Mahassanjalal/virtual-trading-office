@@ -40,7 +40,7 @@ export function runWalkForward(
 ): WalkForwardResult {
   const training = Math.max(30, Math.trunc(options.trainingCandles ?? 120));
   const testing = Math.max(10, Math.trunc(options.testingCandles ?? 30));
-  const step = Math.max(1, Math.trunc(options.stepCandles ?? testing));
+  const step = Math.max(testing, Math.trunc(options.stepCandles ?? testing));
   if (candles.length < training + testing + 21) {
     throw new Error(`Walk-forward evaluation requires at least ${training + testing + 21} candles.`);
   }
