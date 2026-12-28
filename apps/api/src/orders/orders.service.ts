@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import type { OrderProposal, PaperOrder, RiskDecision } from '@vto/contracts';
+import type { OrderProposal, PaperOrder } from '@vto/contracts';
 import { calculateOrderNotional, evaluatePaperOrder, PAPER_FEE_RATE } from '@vto/trading-domain';
 import { AgentsService } from '../agents/agents.service';
 import { OfficeService } from '../office/office.service';
@@ -24,11 +24,13 @@ export class OrdersService {
       throw new BadRequestException('Paper account does not hold enough units to sell; short selling is disabled');
     }
     const notional = calculateOrderNotional(proposal.quantity, proposal.limitPrice);
+    const snapshot = this.office.getPortfolio();
+    const dailyLossUsd = Math.max(0, -snapshot.realizedPnl + snapshot.fees);
     const risk = evaluatePaperOrder(proposal, {
       killSwitchActive: this.office.isKillSwitchActive(), liveTradingEnabled: false,
-      ordersToday: this.office.getPortfolio().ordersToday,
+      ordersToday: snapshot.ordersToday, dailyLossUsd,
     });
-    const cash = this.office.getPortfolio().cash;
+    const cash = snapshot.cash;
     if (proposal.side === 'BUY' && notional + notional * PAPER_FEE_RATE > cash) {
       risk.approved = false;
       risk.reasons.push('ORDER_NOTIONAL_LIMIT');
