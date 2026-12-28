@@ -3,8 +3,7 @@
 ## Milestone 0 — Foundation
 - [x] Product plan, architecture, safety policy, requirements, ADR, and coding-agent guides.
 - [x] pnpm workspace, strict TypeScript React/Vite/R3F web scaffold, Docker Compose infra.
-- [x] CI workflow configured for build/typecheck/tests/lint/Compose validation.
-- [ ] Verify first GitHub Actions run and address any failures.
+- [ ] GitHub Actions CI (intentionally removed for now; reintroduce after core platform stabilizes).
 
 ## Milestone 1 — 3D Office (demo/paper only)
 - [x] First screenshot-inspired procedural office with eight desks, avatars, labels and camera.
@@ -21,9 +20,11 @@
 - [x] In-memory portfolio ledger, positions, average entry, fee tracking and event journal.
 - [x] DTO validation, CORS dev setup, API/domain unit test coverage for risk and paper order flow.
 - [x] API docs and GitHub Actions workspace CI workflow.
-- [ ] PostgreSQL persistence and migrations (current state resets on API restart).
+- [x] Optional PostgreSQL JSONB snapshot persistence and initial migration for agent, order, portfolio, event, and market state.
+- [ ] Normalize trading entities and add transaction-safe persistence / multi-instance concurrency controls.
 - [ ] Authentication/authorization before remote deployment.
-- [x] Frontend API integration for quotes, portfolio, events, agent controls, and runner status.\n- [ ] WebSocket feed.
+- [x] Frontend API integration for quotes, portfolio, events, agent controls, and runner status.
+- [ ] WebSocket feed.
 
 ## Milestone 3 — Paper trading vertical slice
 - [ ] Realistic fill simulation, spread/slippage, partial fills and order states.
@@ -50,4 +51,4 @@
 - [ ] Low hard limits, allowlists, alerts, emergency stop and audit.
 
 ## Current status
-Foundation, docs, 3D UI, shared contracts, NestJS API, synthetic market data, deterministic strategy runner, in-memory paper ledger, risk checks, and agent/order/automation endpoints are implemented on the feature branch. Real market data, PostgreSQL persistence, authentication, AI strategy research, backtesting, broker/exchange execution, and live trading remain unimplemented. This is an automated synthetic-paper prototype, not yet a production-ready platform; simulated performance is not evidence of profitability.
+Foundation, docs, 3D UI, shared contracts, NestJS API, synthetic market data, deterministic strategy runner, optional PostgreSQL snapshots, paper ledger, risk checks, and agent/order/automation endpoints are implemented on the feature branch. Real market data, normalized/transaction-safe database persistence, authentication, AI strategy research, backtesting, broker/exchange execution, and live trading remain unimplemented. This is an automated synthetic-paper prototype, not yet a production-ready platform; simulated performance is not evidence of profitability.

@@ -8,10 +8,13 @@ A private AI-assisted automated trading workstation inspired by a 3D virtual tra
 - Product plan, architecture, requirements, roadmap, safety policy, ADR, and coding-agent instructions.
 - pnpm workspace and strict TypeScript React/Vite/React Three Fiber web prototype.
 - Screenshot-inspired 3D office with 8 selectable synthetic agent desks, camera controls, trader profile, dashboard, and activity feed.
-- NestJS API with seeded agent registry, status management, typed shared contracts, portfolio/event endpoints, and paper order submission.\n- Synthetic random-walk quote feed for BTC/ETH/SOL with tick history and mark-to-market equity/unrealized P&L.\n- Deterministic strategy signal engine (EMA trend, momentum, RSI/mean reversion, breakout, volatility momentum and simple scalper) plus operator-controlled automated paper runner.\n- Agent-isolated long positions, office controls to activate/pause agents, and UI controls for starting/stopping strategy automation.
+- NestJS API with seeded agent registry, status management, typed shared contracts, portfolio/event endpoints, and paper order submission.
+- Synthetic random-walk quote feed for BTC/ETH/SOL with tick history and mark-to-market equity/unrealized P&L.
+- Deterministic strategy signal engine (EMA trend, momentum, RSI/mean reversion, breakout, volatility momentum and simple scalper) plus operator-controlled automated paper runner.
+- Agent-isolated long positions, office controls to activate/pause agents, and UI controls for starting/stopping strategy automation.
 - Deterministic independent paper risk gate: allowlisted symbols, per-order notional cap, daily order count/loss limits, agent state checks, no short selling, and global kill switch.
 - In-memory paper ledger, idempotent order submission, simulated fills and fees.
-- PostgreSQL + Redis local Docker Compose services ready for upcoming persistence and queue integration.
+- Optional PostgreSQL JSONB snapshot persistence for agent registry, paper orders, ledger, events, and synthetic market history; Redis is reserved for future queue/cache use.
 
 ## Important limitations
 The API is paper-only and uses synthetic market prices, not live market data. The strategy runner must be explicitly started by the operator and runs deterministic indicators, not AI/LLM decision-making. Orders fill instantly at the synthetic price with a simple fee model; spread, slippage, partial fills and latency are not modeled. API state is in memory and resets on restart. Authentication and database persistence are not implemented, so keep it local/private and do not connect real accounts. No live trading or real-money execution exists.
