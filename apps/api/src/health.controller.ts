@@ -3,12 +3,10 @@ import type { SystemStatus } from '@vto/contracts';
 import { OfficeService } from './office/office.service';
 import { PersistenceService } from './persistence/persistence.service';
 import { Public } from './auth/public.decorator';
-import { Public } from './auth/public.decorator';
 
 @Controller('health')
 export class HealthController {
   constructor(private readonly office: OfficeService, private readonly persistence: PersistenceService) {}
-  @Public()
   @Public()
   @Get()
   getHealth(): SystemStatus {
