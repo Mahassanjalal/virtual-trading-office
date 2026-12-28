@@ -79,3 +79,5 @@ export function evaluateStrategy(strategy: string, prices: number[]): StrategySi
   if (changePct <= -threshold) return { action: 'SELL', strategy, reason: `Negative ${lookback}-tick momentum ${changePct.toFixed(2)}%.`, indicatorValue: changePct };
   return hold(`Momentum ${changePct.toFixed(2)}% has not reached the signal threshold.`, changePct);
 }
+
+export * from './backtest';
