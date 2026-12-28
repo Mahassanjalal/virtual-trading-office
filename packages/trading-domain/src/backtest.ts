@@ -6,7 +6,7 @@ export interface BacktestOptions { startingCashUsd?: number; feeRate?: number; s
 export interface BacktestTrade { side: 'BUY' | 'SELL'; timestamp: string; price: number; quantity: number; feeUsd: number; pnlUsd: number; }
 export interface BacktestResult {
   strategy: string; candles: number; trades: BacktestTrade[]; startingCashUsd: number; endingEquityUsd: number;
-  totalReturnPct: number; maxDrawdownPct: number; winRatePct: number; profitFactor: number;
+  totalReturnPct: number; maxDrawdownPct: number; winRatePct: number; profitFactor: number | null;
   feesUsd: number; exposurePct: number; assumptions: string[];
 }
 const finitePositive = (value: number): boolean => Number.isFinite(value) && value > 0;
@@ -65,7 +65,7 @@ export function runBacktest(strategy: string, candles: BacktestCandle[], options
     totalReturnPct:Math.round((endingEquity/startingCash-1)*10000)/100,
     maxDrawdownPct:Math.round(maxDrawdown*10000)/100,
     winRatePct:completed.length?Math.round(wins.length/completed.length*10000)/100:0,
-    profitFactor:grossLoss===0?(grossProfit>0?Number.POSITIVE_INFINITY:0):Math.round(grossProfit/grossLoss*100)/100,
+    profitFactor:grossLoss===0?(grossProfit>0?null:0):Math.round(grossProfit/grossLoss*100)/100,
     feesUsd:Math.round(fees*100)/100,exposurePct:Math.round(exposureBars/candles.length*10000)/100,
     assumptions:['Signals use candle closes; orders fill at the next candle open (no look-ahead).','Fees and fixed slippage are applied to each fill.','Long-only, one position at a time; no leverage, funding, borrow costs or partial fills.','Open positions are marked to the final close; this is a simulation, not a forecast.']};
 }
