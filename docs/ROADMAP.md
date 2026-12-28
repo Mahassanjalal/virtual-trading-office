@@ -62,4 +62,4 @@
 The application remains a paper-trading simulation. No broker adapter, broker credentials, real-money order route or live execution service is implemented. `LIVE_TRADING_ENABLED=false` is mandatory. Simulated results are not evidence of profitability or future performance.
 
 ## Current status
-The account-isolation/provisioning and AI research-generation changes are on draft PR #3. The latest account-isolation CI run passed build, typecheck, lint and PostgreSQL-backed tests before the AI generation additions; a fresh CI run is required for the latest head. No PR is merged by this work.
+The account-isolation/provisioning and AI research-generation changes are on draft PR #3. The latest CI run passed build, typecheck, lint and PostgreSQL 16-backed tests, including the AI provider, governance and account-isolation suites. No PR is merged by this work.
