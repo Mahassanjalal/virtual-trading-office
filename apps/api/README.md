@@ -1,6 +1,6 @@
 # Virtual Trading Office API
 
-NestJS API. All order execution is paper-only. Binance public ticker data is polled every five seconds by default. Historical Binance OHLC is fetched on demand and stored in the persistence layer.
+NestJS API. All order execution is paper-only. Binance public ticker data is polled every five seconds by default. Historical Binance OHLC is ingested on demand and on a PostgreSQL-backed schedule into normalized candle rows.
 
 ## Run locally
 ```bash
@@ -13,10 +13,10 @@ API: http://localhost:3000/api/v1 · Web: http://localhost:5173
 
 ## Persistence
 - Set `DATABASE_URL` to enable PostgreSQL and automatic ordered migrations in `apps/api/migrations`.
-- Migrations 0001–0006 create the snapshot store, normalized trading tables, default `default-paper` account and balance, legacy JSONB backfill, and durable account-level kill-switch state.
+- Migrations 0001–0007 create the snapshot store, normalized trading tables, default `default-paper` account and balance, legacy JSONB backfill, durable account-level kill-switch state, normalized market candles, provider health and append-only audit logs.
 - When PostgreSQL is enabled, `POST /orders` writes the order, fill record, ledger entries, cash balance and position in one database transaction. The account balance row is locked during the transaction; the account/idempotency unique constraint prevents duplicate order effects.
 - Portfolio balances and positions hydrate from normalized PostgreSQL rows at startup. The in-memory dashboard state is updated only after a database commit succeeds.
-- Without PostgreSQL, the application uses an in-memory development fallback.
+- When PostgreSQL is configured, historical candles use `vto_market_candles`; scheduled ingestion runs for supported intervals unless `MARKET_HISTORY_INGESTION_ENABLED=false`. Without PostgreSQL, candle history uses the in-memory/snapshot development fallback.
 - Current normalized trading persistence is single-account (`default-paper`). Agent registry and event journal still use snapshot persistence; the global kill switch is also enforced from the normalized account row. Authentication and multi-account ownership are not implemented.
 
 ## API endpoints
@@ -33,6 +33,7 @@ API: http://localhost:3000/api/v1 · Web: http://localhost:5173
 - `GET /automation/status`, `POST /automation/start`, `POST /automation/stop` — paper runner controls.
 - `POST /risk/kill-switch`, `POST /risk/resume` — global paper order breaker.
 - `POST /backtests`, `GET /backtests` — historical candle simulation and local run history.
+- `POST /backtests/walk-forward` — chronological out-of-sample folds and buy-and-hold benchmark comparison; pass `options.trainingCandles`, `testingCandles` and `stepCandles` to configure the evaluation.
 
 ## WebSocket market feed
 - Socket.IO namespace: `/market` on the API origin.
@@ -44,7 +45,7 @@ API: http://localhost:3000/api/v1 · Web: http://localhost:5173
 ## Safety and limitations
 - Paper order execution only. No broker adapter, broker credentials, live order route or live execution flag is enabled.
 - Current paper fills are immediate all-or-nothing simulations; partial fills, pending order management, book depth and queue position are not implemented.
-- Historical candle ingestion runs on request; scheduled backfill, gap repair and failover are not implemented.
+- Scheduled OHLC ingestion is enabled with PostgreSQL; paginated deep backfill, gap repair and provider failover are not implemented.
 - Socket.IO is single-process. Multi-instance pub/sub and operational monitoring remain outstanding.
 - Authentication, account ownership and RBAC are not implemented. Keep the API local/private and never expose it publicly or connect real accounts.
-- Walk-forward backtesting, benchmark comparisons, AI research proposals and broker sandbox integration remain future milestones.
+- Walk-forward evaluation and benchmark comparison are available; AI research proposals, human approval workflow, partial fills, multi-instance pub/sub and operational monitoring remain future milestones.

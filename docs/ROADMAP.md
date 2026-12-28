@@ -3,7 +3,7 @@
 ## Milestone 0 — Foundation
 - [x] Product plan, architecture, safety policy, requirements, ADR, and coding-agent guides.
 - [x] pnpm workspace, strict TypeScript React/Vite/R3F web scaffold, Docker Compose infra.
-- [ ] GitHub Actions CI (intentionally removed at the owner's request; do not restore until asked).
+- [x] GitHub Actions CI restored for pull requests, branch pushes and manual dispatch.
 
 ## Milestone 1 — 3D Office
 - [x] 3D office, agent desks, avatars, portfolio, activity feed and operator kill switch.
@@ -27,14 +27,17 @@
 
 ## Milestone 4 — Realistic paper execution
 - [x] Long-only immediate paper fills, idempotency, risk limits, fees, spread and slippage.
+- [x] Broker-independent internal paper execution adapter; no broker network path or credentials.
 - [ ] Partial fills, pending/partial/filled/cancelled/rejected lifecycle, order-book depth/size impact and latency.
 - [ ] Durable order reconciliation and database integration/concurrency tests.
 - [ ] Operational metrics, structured logs, tracing and alerts.
 
 ## Milestone 5 — Backtesting/data
 - [x] Historical candle backtest engine and manual OHLC import.
-- [ ] Scheduled historical backfill, provider failover, gap repair and durable candle repository.
-- [ ] Out-of-sample walk-forward evaluation, benchmark comparisons and overfit diagnostics.
+- [x] Scheduled Binance OHLC ingestion for supported intervals when PostgreSQL is configured.
+- [x] Normalized PostgreSQL candle repository and provider-health status.
+- [x] Walk-forward out-of-sample folds and buy-and-hold benchmark comparisons.
+- [ ] Historical pagination/backfill, gap repair, provider failover and overfit diagnostics.
 
 ## Milestone 6 — AI research/supervision
 - [ ] Evidence-linked market research agents that create proposals only.
@@ -48,4 +51,4 @@
 - [ ] No live order route until the above gates are reviewed and explicitly approved.
 
 ## Current status
-This branch now has a normalized PostgreSQL transaction path for paper order/fill/ledger/position/balance writes when PostgreSQL is configured, with a single seeded paper account and a legacy-state backfill. Agent registry and events still use snapshots; the kill switch is persisted in the normalized account row and mirrored in the legacy snapshot. All orders remain immediate paper fills. Authentication/RBAC, partial fills, walk-forward evaluation, AI proposal governance, broker sandbox and separately gated live execution remain outstanding. Tests/build/typecheck/lint have not yet been run in this environment, so the branch is not validated or production-ready.
+This branch has normalized PostgreSQL transaction paths for paper order/fill/ledger/position/balance writes and OHLC candles, scheduled public-data ingestion, walk-forward out-of-sample evaluation, benchmark comparisons, and a broker-free paper execution adapter. It remains a single seeded paper account. Agent registry and events still use snapshots; all orders remain immediate all-or-nothing paper fills. Authentication/RBAC, multi-account isolation, partial fills, AI proposal governance, provider failover, multi-instance WebSocket fan-out, monitoring and alerting remain outstanding. GitHub Actions is running build/typecheck/lint/tests; do not treat commits as validated until the latest run completes successfully.
