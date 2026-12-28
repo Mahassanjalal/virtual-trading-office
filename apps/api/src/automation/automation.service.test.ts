@@ -28,9 +28,24 @@ describe('AutomationService account metrics',()=>{
     await service.start('paper-metrics-a');
     expect(service.status('paper-metrics-a').running).toBe(true);
     expect(service.status('paper-metrics-b').running).toBe(false);
-    expect(service.operationalMetrics().accountId).toBe('paper-metrics-a');
-    expect(service.operationalMetrics().running).toBe(true);
+    expect(service.operationalMetrics().find(item=>item.accountId==='paper-metrics-a')?.running).toBe(true);
     service.stop('paper-metrics-a');
     expect(service.operationalMetrics().running).toBe(false);
+  });
+
+  it('runs two paper accounts concurrently with independent status and counters',async()=>{
+    service=new AutomationService(
+      agents as unknown as AgentsService,market as unknown as MarketDataService,
+      orders as unknown as OrdersService,office as unknown as OfficeService,
+      persistence as unknown as PersistenceService,
+    );
+    await service.start('paper-metrics-a');
+    await service.start('paper-metrics-b');
+    expect(service.status('paper-metrics-a').running).toBe(true);
+    expect(service.status('paper-metrics-b').running).toBe(true);
+    expect(service.operationalMetrics().map(item=>item.accountId).sort()).toEqual(['paper-metrics-a','paper-metrics-b']);
+    service.stop('paper-metrics-a');
+    expect(service.status('paper-metrics-a').running).toBe(false);
+    expect(service.status('paper-metrics-b').running).toBe(true);
   });
 });
