@@ -16,17 +16,22 @@ A private, safety-first trading workstation prototype with a 3D virtual office, 
 - Scheduled Binance OHLC ingestion for supported candle intervals, normalized provider-health state, and an on-demand backfill endpoint.
 - Walk-forward out-of-sample evaluation with sequential folds, compounded returns and buy-and-hold benchmark comparison.
 - Broker-independent `INTERNAL_SIMULATOR` paper execution adapter with adverse spread/slippage and explicit fail-closed behavior if `LIVE_TRADING_ENABLED=true`.
+- PostgreSQL-backed bearer sessions with scrypt password hashing, 12-hour expiry, revocation, bootstrap owner and role-gated API operations.
+- Human-governed strategy proposals with independent approval/rejection, append-only audit events and paper deployment that creates a PAUSED agent.
+- GTC limit paper orders with pending/partial/filled/cancelled/rejected states, transactional fill/ledger/position updates and deterministic partial-liquidity matching while automation is operator-started.
+- PostgreSQL LISTEN/NOTIFY market WebSocket fan-out, readiness checks and Prometheus-format metrics.
+- Scheduled candle gap repair (up to 1,000 candles per run) and secondary public Binance data endpoint fallback.
 - Ordered SQL migrations with legacy JSONB paper-account balance/position/order backfill.
 - Without PostgreSQL, the app uses an in-memory development fallback. With PostgreSQL, agent registry and event journal still use JSONB snapshots; the global kill switch is also stored in the normalized paper-account row.
 
 ## Important limitations
-- PostgreSQL trading writes currently target one seeded account, `default-paper`. Authentication, multi-user account isolation and RBAC are not implemented; do not expose the API publicly.
+- PostgreSQL trading writes currently target one seeded account, `default-paper`. Users and roles are scoped to that single workspace; multi-account creation and cross-account isolation are not yet implemented.
 - Agent registry and event journal still use snapshot persistence. The global kill switch is stored in the normalized account row and mirrored in the snapshot. The normalized trading repository is not yet a complete replacement for all application persistence.
-- Partial fills and pending/partial/cancelled order transitions are not implemented. Current paper orders are immediate all-or-nothing simulated fills.
+- GTC orders use a simplified simulated-liquidity model (up to 25% of remaining quantity per automation cycle), not exchange depth, queue priority or realistic market impact. Manual paper fills are also supported.
 - Scheduled OHLC ingestion is enabled when PostgreSQL is configured; gap repair, historical pagination/backfill and provider failover remain outstanding.
-- Socket.IO is single-process; multi-instance pub/sub, operational metrics, tracing and alerting remain outstanding.
-- Authentication/RBAC, partial fills, AI research proposal governance, multi-instance WebSocket fan-out, operational monitoring and overfit diagnostics remain outstanding.
-- No AI/LLM agent can execute orders, no broker adapter exists, and live trading remains disabled.
+- Market WebSocket events fan out through PostgreSQL LISTEN/NOTIFY. Metrics are basic process/application counters; distributed tracing, alert routing and SLO dashboards remain outstanding.
+- The proposal workflow is human-submitted; autonomous LLM research generation, prompt-evaluation pipelines and tool orchestration are not implemented. Multi-account isolation, normalized agent/event repositories, deep historical pagination and overfit diagnostics remain outstanding.
+- Research proposals cannot submit orders. Paper deployment creates a PAUSED agent; an authorized operator must activate it and start automation. No broker adapter, broker credentials or real-money order route exists; live trading remains disabled.
 
 ## Local development
 Prerequisites: Node.js 22 LTS and pnpm 9.

@@ -23,26 +23,31 @@
 - [x] Durable account-level global kill switch checked under the order transaction lock.
 - [ ] Replace remaining agent/event JSONB snapshots with normalized repositories.
 - [ ] Multi-account persistence and account-scoped concurrency tests.
-- [ ] Authentication, sessions, account isolation and RBAC before remote deployment.
+- [x] PostgreSQL-backed bearer sessions, bootstrap OWNER, user provisioning and route-level RBAC for the single paper workspace.
+- [ ] Multi-account creation, account-scoped repositories and cross-account isolation.
 
 ## Milestone 4 — Realistic paper execution
 - [x] Long-only immediate paper fills, idempotency, risk limits, fees, spread and slippage.
 - [x] Broker-independent internal paper execution adapter; no broker network path or credentials.
-- [ ] Partial fills, pending/partial/filled/cancelled/rejected lifecycle, order-book depth/size impact and latency.
+- [x] GTC pending orders, partial/filled/cancelled/rejected states, transactional fill accounting and deterministic partial-liquidity matcher.
+- [ ] Order-book depth/size impact, queue priority, latency simulation and multi-instance reconciliation.
 - [ ] Durable order reconciliation and database integration/concurrency tests.
-- [ ] Operational metrics, structured logs, tracing and alerts.
+- [x] Readiness endpoint, Prometheus-format metrics and PostgreSQL LISTEN/NOTIFY market fan-out.
+- [ ] Structured logging, distributed tracing, alert routing and SLO dashboards.
 
 ## Milestone 5 — Backtesting/data
 - [x] Historical candle backtest engine and manual OHLC import.
 - [x] Scheduled Binance OHLC ingestion for supported intervals when PostgreSQL is configured.
 - [x] Normalized PostgreSQL candle repository and provider-health status.
 - [x] Walk-forward out-of-sample folds and buy-and-hold benchmark comparisons.
-- [ ] Historical pagination/backfill, gap repair, provider failover and overfit diagnostics.
+- [x] Scheduled gap repair (up to 1,000 candles per run) and secondary public endpoint fallback.
+- [ ] Deep historical pagination/backfill and overfit diagnostics.
 
 ## Milestone 6 — AI research/supervision
-- [ ] Evidence-linked market research agents that create proposals only.
-- [ ] Human approval/rejection workflow, immutable audit trail and explicit paper deployment action.
-- [ ] Prompt-injection defense, tool allowlists, model cost tracking and evaluation.
+- [ ] Autonomous evidence-linked LLM research agents that create proposals only.
+- [x] Human proposal submission, independent approval/rejection, append-only audit trail and explicit paper deployment action (creates a PAUSED agent).
+- [x] Proposal text is treated as inert data; no tools, credentials or order execution are available to the proposal workflow.
+- [ ] Model provider allowlists, prompt-evaluation harness, cost tracking and model evaluation.
 
 ## Milestone 7 — Broker sandbox / separately gated live execution
 - [ ] Broker adapter interface and mock/sandbox integration with reconciliation.
