@@ -30,7 +30,27 @@ export class BacktestsService implements OnModuleInit {
     return this.runs.slice(0, 50);
   }
 
-  async runWalkForward(input: RunWalkForwardDto) {\n    let result: ReturnType<typeof runWalkForward>;\n    try {\n      result = runWalkForward(input.strategy, input.candles as BacktestCandle[], input.options as WalkForwardOptions | undefined);\n    } catch (error) {\n      throw new BadRequestException(error instanceof Error ? error.message : 'Invalid walk-forward input.');\n    }\n    const run: SavedWalkForwardRun = {\n      id: randomUUID(),\n      strategy: input.strategy,\n      candleCount: input.candles.length,\n      options: input.options ?? {},\n      result,\n      createdAt: new Date().toISOString(),\n    };\n    const history = (await this.persistence.load<SavedWalkForwardRun[]>('backtests.walk-forward.history')) ?? [];\n    await this.persistence.save('backtests.walk-forward.history', [run, ...history].slice(0, 50));\n    return { ...result, runId: run.id, createdAt: run.createdAt };\n  }\n\n  async run(input: RunBacktestDto): Promise<BacktestRunResponse> {
+  async runWalkForward(input: RunWalkForwardDto) {
+    let result: ReturnType<typeof runWalkForward>;
+    try {
+      result = runWalkForward(input.strategy, input.candles as BacktestCandle[], input.options as WalkForwardOptions | undefined);
+    } catch (error) {
+      throw new BadRequestException(error instanceof Error ? error.message : 'Invalid walk-forward input.');
+    }
+    const run: SavedWalkForwardRun = {
+      id: randomUUID(),
+      strategy: input.strategy,
+      candleCount: input.candles.length,
+      options: input.options ?? {},
+      result,
+      createdAt: new Date().toISOString(),
+    };
+    const history = (await this.persistence.load<SavedWalkForwardRun[]>('backtests.walk-forward.history')) ?? [];
+    await this.persistence.save('backtests.walk-forward.history', [run, ...history].slice(0, 50));
+    return { ...result, runId: run.id, createdAt: run.createdAt };
+  }
+
+  async run(input: RunBacktestDto): Promise<BacktestRunResponse> {
     let result: ReturnType<typeof runBacktest>;
     try {
       result = runBacktest(input.strategy, input.candles as BacktestCandle[], input.options as BacktestOptions | undefined);

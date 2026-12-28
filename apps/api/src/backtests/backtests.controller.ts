@@ -11,6 +11,11 @@ export class BacktestsController {
     return this.backtests.list();
   }
 
+  @Post('walk-forward')
+  runWalkForward(@Body() input: RunWalkForwardDto) {
+    return this.backtests.runWalkForward(input);
+  }
+
   @Post()
   run(@Body() input: RunBacktestDto) {
     return this.backtests.run(input);

@@ -67,7 +67,7 @@ export class OrdersService implements OnModuleInit {
       dailyLossUsd,
     });
     if (notional > agentRiskBudgetUsd) { risk.approved = false; risk.reasons.push('ORDER_NOTIONAL_LIMIT'); }
-    if (proposal.side === 'BUY' && notional + notional * PAPER_FEE_RATE > snapshot.cash) {
+    if (proposal.side === 'BUY' && notional + execution.feeUsd > snapshot.cash) {
       risk.approved = false; risk.reasons.push('ORDER_NOTIONAL_LIMIT');
     }
 

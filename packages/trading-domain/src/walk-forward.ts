@@ -59,7 +59,7 @@ export function runWalkForward(
     const testEnd = testStart + testing;
     const contextStart = Math.max(0, testStart - training);
     const segment = candles.slice(contextStart, testEnd);
-    const warmupCandles = testStart - contextStart + 21;
+    const warmupCandles = testStart - contextStart;
     const result: BacktestResult = runBacktest(strategy, segment, {
       ...options,
       warmupCandles,
