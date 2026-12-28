@@ -24,7 +24,7 @@ describe('ResearchGenerationProvider', () => {
   });
 
   it('returns a validated proposal and estimates usage cost without enabling tools', async () => {
-    const fetchMock = vi.fn(async (_url: string | URL | Request, init?: RequestInit) =>
+    const fetchMock = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
       new Response(JSON.stringify({
         choices: [{ message: { content: JSON.stringify(validDraft) } }],
         usage: { prompt_tokens: 100, completion_tokens: 50 },
