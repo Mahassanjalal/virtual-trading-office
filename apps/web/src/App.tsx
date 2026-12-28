@@ -2,7 +2,7 @@ import { Canvas } from '@react-three/fiber';
 import { ContactShadows, Environment, Html, OrbitControls } from '@react-three/drei';
 import { Activity, Bot, CircleDollarSign, Gauge, Pause, Play, ShieldCheck, VolumeX } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { vtoApi, type ApiAgent, type ApiEvent, type ApiHealth, type ApiPortfolio } from './api';
+import { vtoApi, type ApiEvent, type ApiHealth, type ApiPortfolio } from './api';
 
 type AgentStatus = 'ACTIVE' | 'WATCHING' | 'PAUSED' | 'STOPPED';
 type Trader = { id:string; name:string; symbol:string; strategy:string; status:AgentStatus; pnl:number; color:string };
@@ -65,7 +65,7 @@ export default function App(){
  },[]);
  const current=traders.find(t=>t.id===selected)??traders[0];
  const paused=apiOnline&&apiHealth?apiHealth.killSwitchActive:localPaused;
- const totalPnl=portfolio?portfolio.realizedPnl-portfolio.fees:demoTraders.reduce((sum,t)=>sum+t.pnl,0);
+ const totalPnl=portfolio?portfolio.realizedPnl:demoTraders.reduce((sum,t)=>sum+t.pnl,0);
  const equity=portfolio?.equity??10381.21;
  const returnPct=portfolio?((portfolio.equity-portfolio.startingCash)/portfolio.startingCash)*100:3.81;
  const runningCount=apiOnline?traders.filter(t=>t.status==='ACTIVE').length:5;
