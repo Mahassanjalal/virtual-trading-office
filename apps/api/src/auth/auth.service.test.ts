@@ -15,4 +15,4 @@ describe('AuthService', () => {
     const service = new AuthService(persistence);
     await expect(service.login('', '')).rejects.toThrow(/Invalid email or password/);
   });
-}
+});
