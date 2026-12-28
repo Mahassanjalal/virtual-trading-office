@@ -1,70 +1,52 @@
 # Virtual Trading Office
 
-A private AI-assisted automated trading workstation inspired by a 3D virtual trading floor. Individual virtual traders will represent software strategy agents, with portfolios, decision journals, deterministic risk controls, paper execution, and eventually carefully gated broker/exchange integrations.
+A private, safety-first trading workstation prototype with a 3D virtual office, deterministic strategy agents, simulated paper execution, historical candle replay and portfolio analytics.
 
-> **Safety-first:** synthetic demo and paper trading are the defaults. Live trading is disabled by design. This project does not promise profits or provide investment advice.
+> **Simulation only:** live trading and broker/exchange execution are not implemented. Synthetic market prices and backtest results are not evidence of profitability or future performance.
 
-## Current implementation
-- Product plan, architecture, requirements, roadmap, safety policy, ADR, and coding-agent instructions.
-- pnpm workspace and strict TypeScript React/Vite/React Three Fiber web prototype.
-- Screenshot-inspired 3D office with 8 selectable synthetic agent desks, camera controls, trader profile, dashboard, and activity feed.
-- NestJS API with seeded agent registry, status management, typed shared contracts, portfolio/event endpoints, and paper order submission.
-- Synthetic random-walk quote feed for BTC/ETH/SOL with tick history and mark-to-market equity/unrealized P&L.
-- Deterministic strategy signal engine (EMA trend, momentum, RSI/mean reversion, breakout, volatility momentum and simple scalper) plus operator-controlled automated paper runner.
-- Agent-isolated long positions, office controls to activate/pause agents, and UI controls for starting/stopping strategy automation.
-- Deterministic independent paper risk gate: allowlisted symbols, per-order notional cap, daily order count/loss limits, agent state checks, no short selling, and global kill switch.
-- In-memory paper ledger, idempotent order submission, simulated fills and fees.
-- Optional PostgreSQL JSONB snapshot persistence for agent registry, paper orders, ledger, events, and synthetic market history; Redis is reserved for future queue/cache use.
+## Implemented
+- React/Vite/Three.js virtual office with selectable agent desks, portfolio view, event journal and operator kill switch.
+- NestJS API and shared TypeScript contracts.
+- Synthetic BTC/USD, ETH/USD and SOL/USD market feed.
+- Deterministic EMA, momentum, RSI/mean-reversion, breakout and volatility strategies; operator must explicitly start the paper runner.
+- Long-only paper orders with allowlists, notional/order/loss checks, idempotency, fees, fixed 4 bps spread and 2 bps adverse slippage.
+- Per-agent activity analytics for order counts, fill/reject rates, traded notional, fees, open exposure and unrealized P&L.
+- Optional PostgreSQL JSONB snapshot persistence for agents, orders, portfolio state, events, synthetic prices, imported candles and saved backtests. This remains single-instance snapshot storage.
+- Manual historical OHLC candle import API with validation, deduplication and bounded retention.
+- Historical backtest engine/API/UI with next-candle-open fills, fees, fixed slippage, position sizing, drawdown, win rate, profit factor and exposure. Latest 50 run results are saved in the snapshot store.
 
 ## Important limitations
-The API is paper-only and uses synthetic market prices, not live market data. The strategy runner must be explicitly started by the operator and runs deterministic indicators, not AI/LLM decision-making. Orders fill instantly at the synthetic price with a simple fee model; spread, slippage, partial fills and latency are not modeled. API state is in memory and resets on restart. Authentication and database persistence are not implemented, so keep it local/private and do not connect real accounts. No live trading or real-money execution exists.
-
-## Documentation
-- [Project plan](docs/PROJECT_PLAN.md)
-- [Architecture](docs/ARCHITECTURE.md)
-- [Product requirements](docs/PRODUCT_REQUIREMENTS.md)
-- [Trading safety](docs/TRADING_SAFETY.md)
-- [Roadmap/status](docs/ROADMAP.md)
-- [API setup and endpoint reference](apps/api/README.md)
-- [Agent instructions](AGENTS.md)
-- [Claude Code guide](CLAUDE.md)
-- [Copilot instructions](.github/copilot-instructions.md)
-
-## Stack
-TypeScript · pnpm · React · Vite · Three.js · React Three Fiber · Drei · NestJS · shared contracts/domain · PostgreSQL · Prisma (planned) · Redis · WebSockets (planned) · Docker
+- Market data is synthetic; imported historical candles are user-supplied. No external market-data provider is connected.
+- Paper execution is a simplified immediate fill model. It does not model order-book depth, size impact, partial fills, queue priority, latency or funding.
+- Normalized PostgreSQL tables in migration 0002 are schema groundwork only. Existing services still use JSONB snapshots; atomic transactional order/ledger persistence and multi-instance concurrency are not implemented.
+- Authentication/RBAC and WebSocket streaming are not implemented. Keep the API local/private and never expose it publicly or connect real trading accounts.
+- No AI/LLM agent can execute orders, no broker adapter exists, and live trading remains disabled.
 
 ## Local development
-Prerequisites: Node.js active LTS and pnpm.
+Prerequisites: Node.js 22 LTS and pnpm 9.
 
 ```bash
 pnpm install
+docker compose up -d postgres redis
+pnpm dev:api
 pnpm dev
 ```
-Web UI: http://localhost:5173
-
-In another terminal:
-```bash
-pnpm --filter @vto/api dev
-```
-API: http://localhost:3000/api/v1/health
-
-Start local infra when persistence/cache integration is being developed:
-```bash
-docker compose up -d postgres redis
-```
+API: http://localhost:3000/api/v1 · Web: http://localhost:5173
 
 ## Checks
 ```bash
-pnpm --filter @vto/contracts build
-pnpm --filter @vto/trading-domain build
-pnpm --filter @vto/api build
-pnpm --filter @vto/trading-domain test
-pnpm --filter @vto/api test
-pnpm --filter @vto/web build
+pnpm test
+pnpm typecheck
+pnpm lint
+pnpm build
 ```
 
-## Next milestone
-Persist agents/orders/ledger/audit in PostgreSQL using Prisma migrations; add authenticated operator actions, WebSocket office updates, frontend API integration, market-data abstractions, and realistic paper fills. Strategy automation and live provider integration remain separately gated.
+## Documentation
+- [Architecture](docs/ARCHITECTURE.md)
+- [Product requirements](docs/PRODUCT_REQUIREMENTS.md)
+- [Trading safety policy](docs/TRADING_SAFETY.md)
+- [Roadmap and status](docs/ROADMAP.md)
+- [API reference](apps/api/README.md)
+- [Coding agent instructions](AGENTS.md)
 
-## License
-Not yet selected. Do not assume this repository is open for reuse until a license is added.
+GitHub Actions CI is temporarily disabled at the repository owner's request. Do not restore it until explicitly asked.
