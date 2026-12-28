@@ -80,9 +80,7 @@ export class TradingRepository {
         await client.query(
           `INSERT INTO vto_agents(agent_id, account_id, name, symbol, strategy, status, risk_budget_usd)
            VALUES ($1,$2,$3,$4,$5,$6,$7)
-           ON CONFLICT(agent_id) DO UPDATE SET name=EXCLUDED.name, symbol=EXCLUDED.symbol,
-             strategy=EXCLUDED.strategy, status=EXCLUDED.status, risk_budget_usd=EXCLUDED.risk_budget_usd,
-             updated_at=NOW()`,
+           ON CONFLICT(agent_id) DO NOTHING`,
           [agent.id, ACCOUNT_ID, agent.name, agent.symbol, agent.strategy, agent.status, agent.riskBudgetUsd],
         );
       }
