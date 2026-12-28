@@ -1,50 +1,50 @@
 # Roadmap & Status
 
 ## Milestone 0 — Foundation
-- [x] Repository initialized; product plan, architecture, safety policy, requirements, ADR, and coding-agent guides committed.
-- [x] pnpm workspace and strict TypeScript React/Vite/R3F web scaffold.
-- [x] Docker Compose PostgreSQL + Redis for upcoming backend work.
-- [x] Environment template and gitignore secret hygiene.
+- [x] Product plan, architecture, safety policy, requirements, ADR, and coding-agent guides.
+- [x] pnpm workspace, strict TypeScript React/Vite/R3F web scaffold, Docker Compose infra.
 - [ ] CI format/lint/typecheck/test/build workflow.
 
 ## Milestone 1 — 3D Office (demo/paper only)
-- [x] First screenshot-inspired procedural office, eight desks, agent avatars, monitor screens and camera controls.
-- [x] Agent labels/selection, trader profile, seeded demo dashboard and synthetic activity feed.
-- [x] Persistent demo/synthetic warning and no live trading code.
-- [ ] Polish scene with glass partitions/plants, richer agent states, mobile/2D fallback, reduced-motion/performance controls.
-- [ ] Wire pause/resume and agent controls to real backend state (current controls are demo-only).
+- [x] First screenshot-inspired procedural office with eight desks, avatars, labels and camera.
+- [x] Synthetic dashboard, trader profile, activity feed and visible safety warnings.
+- [ ] Polish scene, responsive 2D fallback, accessibility and performance.
+- [ ] Connect 3D office to API agent and portfolio data.
 
-## Milestone 2 — Agent domain/API
-- [ ] Shared agent/strategy/signal/risk/order/position/portfolio/event contracts.
-- [ ] NestJS modular API and validation.
-- [ ] Agent lifecycle state machine and registry.
-- [ ] WebSocket snapshots/events, reconnect and stale UI.
-- [ ] Persistence and audit journal.
+## Milestone 2 — Backend API & trading domain (in progress)
+- [x] Shared TypeScript contracts for agents, proposals, orders, risk, portfolio, events and status.
+- [x] NestJS API with health, agent registry/list/create/status routes.
+- [x] Paper-only order submission, idempotency key handling, simulated fills and fees.
+- [x] Central deterministic risk gate, symbol allowlist, max order notional, daily order cap, daily realized-loss stop, and kill switch.
+- [x] In-memory portfolio ledger, positions, average entry, fee tracking and event journal.
+- [x] DTO validation, CORS dev setup, API test scaffolding.
+- [ ] PostgreSQL/Prisma persistence and migrations (current state resets on API restart).
+- [ ] Authentication/authorization before remote deployment.
+- [ ] WebSocket feed and frontend API integration.
 
 ## Milestone 3 — Paper trading vertical slice
-- [ ] Deterministic market replay and starter strategy runner.
-- [ ] Independent risk engine with rejection reasons.
-- [ ] Paper broker/order lifecycle, fees, slippage, fills/rejects.
-- [ ] Ledger, portfolio snapshots, P&L, drawdown.
-- [ ] E2E tests, idempotency, daily stop, kill switch.
+- [ ] Realistic fill simulation, spread/slippage, partial fills and order states.
+- [ ] Robust account valuation from market mark prices and unrealized P&L.
+- [ ] Strategy runner and event-driven agent scheduler.
+- [ ] Daily reset/timezone rules, reconciled risk and full risk config.
+- [ ] API/E2E tests, concurrency/idempotency tests and observability.
 
 ## Milestone 4 — Backtesting/data
 - [ ] Historical candles, quality checks, replay/backtest.
 - [ ] Out-of-sample/walk-forward evaluation, benchmark, overfit caveats.
-- [ ] Select asset class and market-data provider with owner.
+- [ ] Owner chooses asset class and market-data provider.
 - [ ] Provider contract tests, reconnect, gap repair, rate-limit handling.
 
 ## Milestone 5 — AI research/supervision
-- [ ] Evidence-linked AI research/sentiment proposals only.
-- [ ] Supervisor monitoring and human-approved allocation/config suggestions.
-- [ ] Model cost tracking, prompt-injection defense, evaluation.
-- [ ] Explainable journal and alerts.
+- [ ] Evidence-linked research and sentiment proposals only.
+- [ ] Supervisor monitoring, human-approved allocation/config suggestions.
+- [ ] Model cost tracking, prompt-injection defense and evaluation.
 
 ## Milestone 6 — Shadow/live (explicitly gated)
-- [ ] Provider selection, sandbox, shadow orders and reconciliation.
+- [ ] Provider selection, sandbox, shadow proposals and reconciliation.
 - [ ] Security/risk review, provider terms and legal assessment.
-- [ ] Live stays disabled until all TRADING_SAFETY gates pass and owner explicitly approves.
-- [ ] Small hard limits, allowlists, alerts, emergency stop and audit.
+- [ ] Live remains disabled until all safety gates pass and owner explicitly approves.
+- [ ] Low hard limits, allowlists, alerts, emergency stop and audit.
 
 ## Current status
-Planning, agent instructions, monorepo web scaffold, local database/cache compose services, and first 3D UI prototype are committed. No backend, real market feed, trading engine, or real-money execution exists yet. The UI uses synthetic client-side data only.
+Foundation, docs, initial 3D UI, shared contracts, NestJS API scaffold, in-memory paper ledger, deterministic risk checks, and order/agent endpoints are committed. No market-data provider, autonomous strategy runner, persistent database, or real-money execution is implemented. All paper fills are simulated at the proposal limit price and are not evidence of trading profitability.
