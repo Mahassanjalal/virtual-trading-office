@@ -1,0 +1,17 @@
+{
+  "name": "virtual-trading-office",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Private AI-assisted trading workstation with a 3D office and safety-first paper trading.",
+  "packageManager": "pnpm@9.15.5",
+  "scripts": {
+    "dev": "pnpm --filter @vto/web dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm -r lint",
+    "test": "pnpm -r test",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": { "prettier": "^3.4.2", "typescript": "^5.7.2" }
+}
