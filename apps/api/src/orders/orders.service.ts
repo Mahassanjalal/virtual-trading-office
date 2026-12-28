@@ -17,6 +17,7 @@ export class OrdersService implements OnModuleInit {
   }
   private persist(): Promise<void> { return this.persistence.save('orders.history', this.orders.slice(0, 2000)); }
   list(): PaperOrder[] { return this.orders.slice(0, 100); }
+  listForAgent(agentId: string): PaperOrder[] { return this.orders.filter(order => order.proposal.agentId === agentId).slice(0, 2000); }
   submit(proposal: OrderProposal): PaperOrder {
     const prior = this.idempotency.get(proposal.idempotencyKey);
     if (prior) return prior;

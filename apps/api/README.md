@@ -13,7 +13,7 @@ API: http://localhost:3000/api/v1 · Web: http://localhost:5173
 
 ## API endpoints
 - `GET /health` — mode, kill switch, uptime and storage status.
-- `GET /agents`, `GET /agents/:id`, `POST /agents`, `PATCH /agents/:id/status`.
+- `GET /agents`, `GET /agents/:id`, `GET /agents/:id/performance`, `POST /agents`, `PATCH /agents/:id/status`.
 - `GET /portfolio` — cash, market-valued equity, positions, realized/unrealized P&L and fees.
 - `GET /orders`, `POST /orders` — risk-checked paper orders.
 - `GET /events` — recent office event journal.
