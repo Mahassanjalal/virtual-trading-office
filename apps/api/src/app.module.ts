@@ -7,6 +7,10 @@ import { AutomationModule } from './automation/automation.module';
 import { BacktestsModule } from './backtests/backtests.module';
 import { HealthController } from './health.controller';
 import { PersistenceModule } from './persistence/persistence.module';
+import { AuthModule } from './auth/auth.module';
+import { AuthGuard } from './auth/auth.guard';
+import { ResearchModule } from './research/research.module';
+import { APP_GUARD } from '@nestjs/core';
 
-@Module({ imports: [PersistenceModule, AgentsModule, OrdersModule, OfficeModule, MarketModule, AutomationModule, BacktestsModule], controllers: [HealthController] })
+@Module({ imports: [PersistenceModule, AuthModule, ResearchModule, AgentsModule, OrdersModule, OfficeModule, MarketModule, AutomationModule, BacktestsModule], controllers: [HealthController], providers: [{ provide: APP_GUARD, useExisting: AuthGuard }] })
 export class AppModule {}

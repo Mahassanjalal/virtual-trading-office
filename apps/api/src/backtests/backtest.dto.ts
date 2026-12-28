@@ -49,3 +49,27 @@ export class RunBacktestDto {
   @IsOptional() @ValidateNested() @Type(() => BacktestOptionsDto)
   options?: BacktestOptionsDto;
 }
+
+
+export class WalkForwardOptionsDto extends BacktestOptionsDto {
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(30) @Max(5000)
+  trainingCandles?: number;
+
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(10) @Max(2000)
+  testingCandles?: number;
+
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(1) @Max(2000)
+  stepCandles?: number;
+}
+
+export class RunWalkForwardDto {
+  @IsString() @MaxLength(80)
+  strategy!: string;
+
+  @IsArray() @ArrayMinSize(61) @ArrayMaxSize(20000)
+  @ValidateNested({ each: true }) @Type(() => BacktestCandleDto)
+  candles!: BacktestCandleDto[];
+
+  @IsOptional() @ValidateNested() @Type(() => WalkForwardOptionsDto)
+  options?: WalkForwardOptionsDto;
+}

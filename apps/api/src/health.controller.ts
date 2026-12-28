@@ -1,14 +1,99 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import type { SystemStatus } from '@vto/contracts';
+import { Public } from './auth/public.decorator';
+import { Roles } from './auth/roles.decorator';
 import { OfficeService } from './office/office.service';
 import { PersistenceService } from './persistence/persistence.service';
+import { MarketDataService } from './market/market-data.service';
+import { AutomationService } from './automation/automation.service';
 
 @Controller('health')
 export class HealthController {
-  constructor(private readonly office: OfficeService, private readonly persistence: PersistenceService) {}
+  constructor(
+    private readonly office: OfficeService,
+    private readonly persistence: PersistenceService,
+    private readonly market: MarketDataService,
+    private readonly automation: AutomationService,
+  ) {}
+
+  @Public()
   @Get()
   getHealth(): SystemStatus {
-    return { status: 'ok', mode: 'PAPER', liveTradingEnabled: false, killSwitchActive: this.office.isKillSwitchActive(),
-      uptimeSeconds: Math.floor(process.uptime()), storage: this.persistence.isEnabled() ? 'POSTGRES' : 'IN_MEMORY' };
+    const marketHealthy = this.market.isFresh();
+    const databaseReady = this.persistence.isEnabled();
+    return {
+      status: marketHealthy && databaseReady ? 'ok' : 'degraded',
+      mode: 'PAPER',
+      liveTradingEnabled: false,
+      killSwitchActive: this.office.isKillSwitchActive(),
+      uptimeSeconds: Math.floor(process.uptime()),
+      storage: databaseReady ? 'POSTGRES' : 'IN_MEMORY',
+    };
+  }
+
+  @Get('ready')
+  readiness() {
+    const market = this.market.getSnapshot();
+    return {
+      ready: this.persistence.isEnabled() && this.market.isFresh(),
+      dependencies: {
+        postgres: this.persistence.isEnabled() ? 'ready' : 'unavailable',
+        marketData: market.status === 'RUNNING' ? 'ready' : 'degraded',
+      },
+      mode: 'PAPER',
+      liveTradingEnabled: false,
+    };
+  }
+
+  @Roles('OWNER','ADMIN')
+  @Get('metrics')
+  metrics(@Res() response: Response): void {
+    const market = this.market.getSnapshot();
+    const automation = this.automation.status();
+    const memory = process.memoryUsage();
+    const lines = [
+      '# HELP vto_up API process health.',
+      '# TYPE vto_up gauge',
+      'vto_up 1',
+      '# HELP vto_paper_mode Trading mode is paper-only.',
+      '# TYPE vto_paper_mode gauge',
+      'vto_paper_mode 1',
+      '# HELP vto_live_trading_enabled Live trading is intentionally disabled.',
+      '# TYPE vto_live_trading_enabled gauge',
+      'vto_live_trading_enabled 0',
+      '# HELP vto_postgres_ready PostgreSQL persistence readiness.',
+      '# TYPE vto_postgres_ready gauge',
+      `vto_postgres_ready ${this.persistence.isEnabled() ? 1 : 0}`,
+      '# HELP vto_market_data_fresh Whether public market data is fresh.',
+      '# TYPE vto_market_data_fresh gauge',
+      `vto_market_data_fresh ${this.market.isFresh() ? 1 : 0}`,
+      '# HELP vto_market_ticks_total Sampled market ticks by symbol.',
+      '# TYPE vto_market_ticks_total counter',
+      ...market.quotes.map(quote => `vto_market_ticks_total{symbol="${quote.symbol}"} ${quote.tickCount}`),
+      '# HELP vto_automation_running Whether the operator-started paper runner is active.',
+      '# TYPE vto_automation_running gauge',
+      `vto_automation_running ${automation.running ? 1 : 0}`,
+      '# HELP vto_automation_cycles_total Completed paper strategy cycles.',
+      '# TYPE vto_automation_cycles_total counter',
+      `vto_automation_cycles_total ${automation.cycles}`,
+      '# HELP vto_automation_orders_submitted_total Simulated paper orders submitted.',
+      '# TYPE vto_automation_orders_submitted_total counter',
+      `vto_automation_orders_submitted_total ${automation.ordersSubmitted}`,
+      '# HELP vto_kill_switch_active Global paper kill switch state.',
+      '# TYPE vto_kill_switch_active gauge',
+      `vto_kill_switch_active ${this.office.isKillSwitchActive() ? 1 : 0}`,
+      '# HELP process_uptime_seconds Process uptime in seconds.',
+      '# TYPE process_uptime_seconds gauge',
+      `process_uptime_seconds ${Math.floor(process.uptime())}`,
+      '# HELP process_resident_memory_bytes Resident memory in bytes.',
+      '# TYPE process_resident_memory_bytes gauge',
+      `process_resident_memory_bytes ${memory.rss}`,
+      '# HELP process_heap_used_bytes V8 heap used in bytes.',
+      '# TYPE process_heap_used_bytes gauge',
+      `process_heap_used_bytes ${memory.heapUsed}`,
+    ];
+    response.setHeader('Content-Type','text/plain; version=0.0.4; charset=utf-8');
+    response.send(lines.join('\n')+'\n');
   }
 }

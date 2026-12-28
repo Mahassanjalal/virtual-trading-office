@@ -7,4 +7,6 @@ export class CreateOrderDto {
   @IsNumber() @Min(0.000001) quantity!: number;
   @IsNumber() @Min(0.01) limitPrice!: number;
   @IsString() @IsUUID() idempotencyKey!: string;
+  @IsOptional() @IsIn(['MARKET','LIMIT']) orderType?: 'MARKET'|'LIMIT';
+  @IsOptional() @IsIn(['IOC','GTC','FOK']) timeInForce?: 'IOC'|'GTC'|'FOK';
 }

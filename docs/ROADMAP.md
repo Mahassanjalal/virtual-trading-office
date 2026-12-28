@@ -3,59 +3,57 @@
 ## Milestone 0 — Foundation
 - [x] Product plan, architecture, safety policy, requirements, ADR, and coding-agent guides.
 - [x] pnpm workspace, strict TypeScript React/Vite/R3F web scaffold, Docker Compose infra.
-- [ ] GitHub Actions CI (intentionally removed at the owner's request; do not restore until asked).
+- [x] GitHub Actions CI restored for pull requests, branch pushes and manual dispatch.
 
-## Milestone 1 — 3D Office (demo/paper only)
-- [x] First screenshot-inspired procedural office with eight desks, avatars, labels and camera.
-- [x] Synthetic dashboard, trader profile, activity feed and visible safety warnings.
-- [ ] Polish scene, responsive 2D fallback, accessibility and performance.
-- [x] Connect 3D office to API agent, portfolio and event data with 5-second refresh.
-- [x] Route the office global stop/resume control to the API paper kill switch when connected.
+## Milestone 1 — 3D Office
+- [x] 3D office, agent desks, avatars, portfolio, activity feed and operator kill switch.
+- [x] Frontend API integration for quotes, portfolio, events, agent controls and runner status.
 
-## Milestone 2 — Backend API & trading domain (in progress)
-- [x] Shared TypeScript contracts for agents, proposals, orders, risk, portfolio, events and status.
-- [x] NestJS API with health, agent registry/list/create/status routes.
-- [x] Paper-only order submission, idempotency key handling, simulated fills and fees.
-- [x] Central deterministic risk gate, symbol allowlist, max order notional, daily order cap, daily realized-loss stop, and kill switch.
-- [x] In-memory portfolio ledger, positions, average entry, fee tracking and event journal.
-- [x] DTO validation, CORS dev setup, API/domain unit test coverage for risk and paper order flow.
-- [x] API docs.
-- [ ] GitHub Actions CI (intentionally removed at the owner's request; do not restore until asked).
-- [x] Optional PostgreSQL JSONB snapshot persistence and initial migration for agent, order, portfolio, event, and market state.
-- [ ] Normalize trading entities and add transaction-safe persistence / multi-instance concurrency controls.
-- [ ] Authentication/authorization before remote deployment.
-- [x] Frontend API integration for quotes, portfolio, events, agent controls, and runner status.
-- [ ] WebSocket feed.
+## Milestone 2 — Backend API & market data
+- [x] NestJS API, shared contracts, agent registry, paper-only order submission and risk checks.
+- [x] Public Binance quote provider with stale-feed detection.
+- [x] Binance OHLC provider, exchange candlesticks and Socket.IO live tick stream with reconnect/fallback.
+- [x] Ordered PostgreSQL migration runner and transaction boundary.
 
-## Milestone 3 — Paper trading vertical slice
-- [x] Simplified paper fill simulation with fixed spread and adverse slippage.
-- [ ] Partial fills, order lifecycle states, depth/size impact and latency model.
-- [ ] Robust account valuation from market mark prices and unrealized P&L.
-- [ ] Strategy runner and event-driven agent scheduler.
-- [ ] Daily reset/timezone rules, reconciled risk and full risk config.
-- [ ] API/E2E tests, concurrency/idempotency tests and observability.
+## Milestone 3 — Transactional paper trading
+- [x] Normalized repository for paper order writes, fill records, cash balances, ledger entries and positions.
+- [x] Account-row locking and database-enforced account/idempotency uniqueness.
+- [x] Portfolio hydration from normalized account balances and positions after restart.
+- [x] Legacy JSONB balance/position/order backfill migration.
+- [x] Durable account-level global kill switch checked under the order transaction lock.
+- [ ] Replace remaining agent/event JSONB snapshots with normalized repositories.
+- [ ] Multi-account persistence and account-scoped concurrency tests.
+- [x] PostgreSQL-backed bearer sessions, bootstrap OWNER, user provisioning and route-level RBAC for the single paper workspace.
+- [ ] Multi-account creation, account-scoped repositories and cross-account isolation.
 
-## Milestone 4 — Backtesting/data
-- [x] Pure historical candle backtest engine with next-open fills, configurable fees/slippage, long-only sizing, drawdown, win-rate, profit-factor and exposure metrics.
-- [ ] External historical market-data provider adapters and scheduled ingestion.
-- [x] Validated manual historical OHLC candle import/storage API with deduplication and bounded retention.
-- [x] Persisted latest 50 backtest run summaries/results and list endpoint.
-- [x] Validated paper-only backtest API accepting caller-supplied OHLC candles.
-- [x] Web backtest panel with editable sample candles and core performance metrics.
-- [ ] Out-of-sample/walk-forward evaluation, benchmark, overfit caveats.
-- [ ] Owner chooses asset class and market-data provider.
-- [ ] Provider contract tests, reconnect, gap repair, rate-limit handling.
+## Milestone 4 — Realistic paper execution
+- [x] Long-only immediate paper fills, idempotency, risk limits, fees, spread and slippage.
+- [x] Broker-independent internal paper execution adapter; no broker network path or credentials.
+- [x] GTC pending orders, partial/filled/cancelled/rejected states, transactional fill accounting and deterministic partial-liquidity matcher.
+- [ ] Order-book depth/size impact, queue priority, latency simulation and multi-instance reconciliation.
+- [ ] Durable order reconciliation and database integration/concurrency tests.
+- [x] Readiness endpoint, Prometheus-format metrics and PostgreSQL LISTEN/NOTIFY market fan-out.
+- [ ] Structured logging, distributed tracing, alert routing and SLO dashboards.
 
-## Milestone 5 — AI research/supervision
-- [ ] Evidence-linked research and sentiment proposals only.
-- [ ] Supervisor monitoring, human-approved allocation/config suggestions.
-- [ ] Model cost tracking, prompt-injection defense and evaluation.
+## Milestone 5 — Backtesting/data
+- [x] Historical candle backtest engine and manual OHLC import.
+- [x] Scheduled Binance OHLC ingestion for supported intervals when PostgreSQL is configured.
+- [x] Normalized PostgreSQL candle repository and provider-health status.
+- [x] Walk-forward out-of-sample folds and buy-and-hold benchmark comparisons.
+- [x] Scheduled gap repair (up to 1,000 candles per run) and secondary public endpoint fallback.
+- [ ] Deep historical pagination/backfill and overfit diagnostics.
 
-## Milestone 6 — Shadow/live (explicitly gated)
-- [ ] Provider selection, sandbox, shadow proposals and reconciliation.
-- [ ] Security/risk review, provider terms and legal assessment.
-- [ ] Live remains disabled until all safety gates pass and owner explicitly approves.
-- [ ] Low hard limits, allowlists, alerts, emergency stop and audit.
+## Milestone 6 — AI research/supervision
+- [ ] Autonomous evidence-linked LLM research agents that create proposals only.
+- [x] Human proposal submission, independent approval/rejection, append-only audit trail and explicit paper deployment action (creates a PAUSED agent).
+- [x] Proposal text is treated as inert data; no tools, credentials or order execution are available to the proposal workflow.
+- [ ] Model provider allowlists, prompt-evaluation harness, cost tracking and model evaluation.
+
+## Milestone 7 — Broker sandbox / separately gated live execution
+- [ ] Broker adapter interface and mock/sandbox integration with reconciliation.
+- [ ] Shadow mode, capability flags, risk review, provider terms and legal assessment.
+- [ ] Separate live execution service, disabled by default, with explicit owner approval, account-level allowlists, hard limits, human confirmation and emergency stop.
+- [ ] No live order route until the above gates are reviewed and explicitly approved.
 
 ## Current status
-Foundation, docs, 3D UI, shared contracts, NestJS API, synthetic market data, deterministic strategy runner, optional PostgreSQL JSONB snapshots, paper ledger, risk checks, spread/slippage-aware simulated fills, per-agent paper analytics, manual historical candle import/storage, saved backtest runs, and a backtest API/UI are implemented on the feature branch. External market-data providers, normalized/transaction-safe order persistence, authentication, WebSockets, partial fills, walk-forward evaluation, AI research, broker/exchange execution, and live trading remain unimplemented. This is an automated synthetic-paper prototype, not yet a production-ready platform; simulated performance is not evidence of profitability.
+This branch has normalized PostgreSQL transaction paths for paper order/fill/ledger/position/balance writes and OHLC candles, scheduled public-data ingestion, walk-forward out-of-sample evaluation, benchmark comparisons, and a broker-free paper execution adapter. It remains a single seeded paper account. Agent registry and events still use snapshots; all orders remain immediate all-or-nothing paper fills. Authentication/RBAC, multi-account isolation, partial fills, AI proposal governance, provider failover, multi-instance WebSocket fan-out, monitoring and alerting remain outstanding. GitHub Actions is running build/typecheck/lint/tests; do not treat commits as validated until the latest run completes successfully.

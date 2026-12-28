@@ -1,0 +1,2 @@
+ALTER TABLE vto_account_balances
+ADD COLUMN IF NOT EXISTS kill_switch_active BOOLEAN NOT NULL DEFAULT FALSE;

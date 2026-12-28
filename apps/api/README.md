@@ -1,6 +1,6 @@
 # Virtual Trading Office API
 
-NestJS API. Paper-only, in-memory, and uses an explicitly synthetic random-walk market feed. Optional PostgreSQL currently persists JSONB snapshots for single-instance development; normalized tables are schema groundwork only.
+NestJS API. All order execution is paper-only. Binance public ticker data is polled every five seconds by default. Historical Binance OHLC is ingested on demand and on a PostgreSQL-backed schedule into normalized candle rows.
 
 ## Run locally
 ```bash
@@ -11,40 +11,45 @@ pnpm dev
 ```
 API: http://localhost:3000/api/v1 · Web: http://localhost:5173
 
+## Persistence
+- Set `DATABASE_URL` to enable PostgreSQL and automatic ordered migrations in `apps/api/migrations`.
+- Migrations 0001–0009 create the snapshot store, normalized trading tables, default `default-paper` account and balance, legacy JSONB backfill, durable account-level kill-switch state, normalized market candles, provider health and append-only audit logs.
+- When PostgreSQL is enabled, `POST /orders` writes the order, fill record, ledger entries, cash balance and position in one database transaction. The account balance row is locked during the transaction; the account/idempotency unique constraint prevents duplicate order effects.
+- Portfolio balances and positions hydrate from normalized PostgreSQL rows at startup. The in-memory dashboard state is updated only after a database commit succeeds.
+- When PostgreSQL is configured, historical candles use `vto_market_candles`; scheduled ingestion runs for supported intervals unless `MARKET_HISTORY_INGESTION_ENABLED=false`. Without PostgreSQL, candle history uses the in-memory/snapshot development fallback.
+- Current normalized trading persistence is single-account (`default-paper`). Agent registry and event journal still use snapshot persistence; the global kill switch is also enforced from the normalized account row. Authentication uses PostgreSQL-backed bearer sessions. Bootstrap the first OWNER using `VTO_BOOTSTRAP_ADMIN_EMAIL` and `VTO_BOOTSTRAP_ADMIN_PASSWORD`; the password must be at least 14 characters. OWNER/ADMIN can provision users with `POST /auth/users`. The current workspace is still single-account (`default-paper`); multi-account isolation is not implemented.
+
 ## API endpoints
-- `GET /health` — mode, kill switch, uptime and storage status.
+- `POST /auth/login`, `POST /auth/logout`, `POST /auth/users` — bearer sessions, revocation and owner/admin user provisioning.
+- `GET /health` — mode, kill switch, uptime and storage status; `GET /health/ready` — authenticated dependency readiness; `GET /health/metrics` — OWNER/ADMIN Prometheus metrics.
 - `GET /agents`, `GET /agents/:id`, `GET /agents/:id/performance`, `POST /agents`, `PATCH /agents/:id/status`.
-- `GET /portfolio` — cash, market-valued equity, positions, realized/unrealized P&L and fees.
-- `GET /orders`, `POST /orders` — risk-checked paper orders.
+- `GET /portfolio` — paper cash, equity, positions, P&L and fees.
+- `GET /orders`, `POST /orders` — risk-checked paper orders. Use `orderType=LIMIT,timeInForce=GTC` for a resting paper order.
+- `POST /orders/:id/fills` — operator-supplied simulated partial/full fill; limit-price and account checks apply.
+- `POST /orders/:id/cancel` — cancel an open resting paper order.
 - `GET /events` — recent office event journal.
-- `GET /market` — synthetic quote snapshot; source is explicitly SIMULATED.
-- `GET /market/:symbol/history?limit=100` — synthetic tick history; use `BTC-USD`, `ETH-USD`, or `SOL-USD`.
-- `POST /market/candles` — validate/import caller-supplied historical OHLC candles by allowlisted symbol and timeframe.
-- `GET /market/candles?symbol=BTC/USD&timeframe=1h` — retrieve the latest stored historical candles.
-- `GET /automation/status`, `POST /automation/start`, `POST /automation/stop` — control the automated paper strategy runner.
+- `GET /market` — quote snapshot with provider source and health.
+- `GET /market/:symbol/history?limit=100` — recent sampled price history.
+- `GET /market/candles/provider?symbol=BTC/USD&timeframe=1h&limit=500` — fetch and persist public Binance OHLC candles. Symbols: BTC/USD, ETH/USD, SOL/USD. Timeframes: 1m, 5m, 15m, 1h, 4h, 1d. Limit is capped at 1,000.
+- `GET /market/candles?symbol=BTC/USD&timeframe=1h` — retrieve the latest stored candle batch.
+- `POST /market/candles` — validate/import caller-supplied OHLC candles.
+- `GET /automation/status`, `POST /automation/start`, `POST /automation/stop` — paper runner controls.
 - `POST /risk/kill-switch`, `POST /risk/resume` — global paper order breaker.
-- `POST /backtests` — run and save a historical candle simulation using caller-supplied OHLC JSON (30–20,000 candles).
-- `GET /backtests` — list the latest 50 saved backtest runs (local operator history; authentication is not yet implemented).
+- `POST /backtests`, `GET /backtests` — historical candle simulation and local run history.
+- `POST /backtests/walk-forward` — chronological out-of-sample folds and buy-and-hold benchmark comparison; pass `options.trainingCandles`, `testingCandles` and `stepCandles` to configure the evaluation.
+- `/research/proposals` — submit/list strategy proposals. OWNER/ADMIN independently approve/reject; paper deployment creates a PAUSED agent that still requires explicit operator activation.
 
-## Backtest request example
-```json
-{
-  "strategy": "Trend following",
-  "candles": [
-    { "timestamp": "2025-01-01T00:00:00.000Z", "open": 100, "high": 102, "low": 99, "close": 101 }
-  ],
-  "options": { "startingCashUsd": 10000, "feeRate": 0.001, "slippageBps": 5, "positionFraction": 0.25 }
-}
-```
-The example candle above is illustrative only; submit at least 30 chronologically ordered candles with valid OHLC relationships.
-
-## Automated strategies
-Agents with ACTIVE status are evaluated every 10 seconds after the operator explicitly starts the runner. Supported strategy names are matched to deterministic rules: EMA trend, momentum, RSI/mean reversion, breakout, volatility momentum, and simple scalper momentum. Each agent trades only its configured symbol, only long positions, with a $300 target notional, its configured risk budget, a 2-minute cooldown, and the existing global order/loss caps. Signals and simulated order outcomes are journaled.
+## WebSocket market feed
+- Socket.IO namespace: `/market` on the API origin.
+- Event: `market:update`, containing the latest market snapshot and normalized sampled ticks.
+- Event: `market:status`, containing stale/error status when the provider request fails.
+- Browser client uses WebSocket with polling fallback, automatic reconnection/backoff, and REST candle refresh as a fallback.
+- Feed is public market data only; it cannot submit orders.
 
 ## Safety and limitations
-- Market prices are a synthetic random walk, not real exchange data and not suitable for testing strategy profitability.
-- Paper orders simulate immediate market fills with a fixed 4 bps spread and 2 bps adverse slippage around the supplied reference price, plus a 0.10% fee. This remains simplified: no depth/size impact, partial fills, queue position, exchange latency or funding costs.
-- Backtests use supplied candles and a simplified next-candle-open fill model with fixed slippage/fees. The latest 50 summaries/results and imported candle batches are persisted through the existing JSONB snapshot store when PostgreSQL is configured. Candle imports are operator-supplied, not fetched from a provider. No user identity, walk-forward validation or benchmark exists.
-- Live mode and broker/exchange execution are not implemented.
-- PostgreSQL JSONB snapshot persistence remains single-instance only. Migration 0002 defines normalized tables but current services do not use them; transaction-safe order/ledger writes are still pending.
-- No authentication is implemented. Keep the API local/private and never connect this prototype to real accounts.
+- Paper order execution only. No broker adapter, broker credentials, live order route or live execution flag is enabled.
+- Market/IOC orders remain immediate simulated fills. GTC limit orders can remain pending and receive partial fills; the automatic paper matcher uses a deterministic 25%-of-remaining liquidity approximation, not an order book.
+- Scheduled OHLC ingestion is enabled with PostgreSQL; paginated deep backfill, gap repair and provider failover are not implemented.
+- Market WebSocket updates use PostgreSQL LISTEN/NOTIFY for multi-instance fan-out. Basic Prometheus metrics are exposed at `/health/metrics`; distributed tracing and alert delivery are not configured.
+- API endpoints require bearer authentication except `GET /health` and `POST /auth/login`. RBAC applies to order, automation, agent, research and operational mutation routes. The app still supports only the seeded `default-paper` account.
+- Strategy proposals are manually submitted; the app does not yet run autonomous LLM research agents. Approved paper deployment creates a PAUSED agent and does not automatically start it.

@@ -1,62 +1,194 @@
 import { BadRequestException, Injectable, OnModuleInit } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { OrderProposal, PaperOrder } from '@vto/contracts';
-import { calculateOrderNotional, evaluatePaperOrder, PAPER_FEE_RATE } from '@vto/trading-domain';
+import { evaluatePaperOrder } from '@vto/trading-domain';
+import { simulatePaperExecution } from './paper-execution.adapter';
 import { AgentsService } from '../agents/agents.service';
 import { OfficeService } from '../office/office.service';
 import { PersistenceService } from '../persistence/persistence.service';
+import { TradingRepository } from './trading.repository';
 
 @Injectable()
 export class OrdersService implements OnModuleInit {
   private readonly orders: PaperOrder[] = [];
   private readonly idempotency = new Map<string, PaperOrder>();
-  constructor(private readonly agents: AgentsService, private readonly office: OfficeService, private readonly persistence: PersistenceService) {}
+  constructor(
+    private readonly agents: AgentsService,
+    private readonly office: OfficeService,
+    private readonly persistence: PersistenceService,
+    private readonly tradingRepository: TradingRepository,
+  ) {}
+
   async onModuleInit(): Promise<void> {
-    const saved = await this.persistence.load<PaperOrder[]>('orders.history');
-    if (saved) { this.orders.push(...saved.slice(0, 2000)); this.orders.forEach(order => this.idempotency.set(order.proposal.idempotencyKey, order)); }
+    if (this.tradingRepository.isEnabled()) await this.tradingRepository.reconcileOrderState('default-paper');
+    const saved = this.tradingRepository.isEnabled()
+      ? await this.tradingRepository.listOrders(2000)
+      : await this.persistence.load<PaperOrder[]>('orders.history') ?? [];
+    this.orders.push(...saved.slice(0, 2000));
+    this.orders.forEach(order => this.idempotency.set(order.proposal.idempotencyKey, order));
   }
-  private persist(): Promise<void> { return this.persistence.save('orders.history', this.orders.slice(0, 2000)); }
+
+  async refresh(): Promise<void> {
+    if (!this.tradingRepository.isEnabled()) return;
+    const latest = await this.tradingRepository.listOrders(2000);
+    this.orders.splice(0,this.orders.length,...latest);
+    this.idempotency.clear();
+    this.orders.forEach(order => this.idempotency.set(order.proposal.idempotencyKey,order));
+  }
+
+  private persist(): Promise<void> {
+    return this.persistence.save('orders.history', this.orders.slice(0, 2000));
+  }
   list(): PaperOrder[] { return this.orders.slice(0, 100); }
-  listForAgent(agentId: string): PaperOrder[] { return this.orders.filter(order => order.proposal.agentId === agentId).slice(0, 2000); }
-  submit(proposal: OrderProposal): PaperOrder {
+  listForAgent(agentId: string): PaperOrder[] {
+    return this.orders.filter(order => order.proposal.agentId === agentId).slice(0, 2000);
+  }
+
+  async submit(proposal: OrderProposal): Promise<PaperOrder> {
     const prior = this.idempotency.get(proposal.idempotencyKey);
     if (prior) return prior;
+
     let agentRiskBudgetUsd = 500;
+    let agent: Awaited<ReturnType<AgentsService['get']>> | undefined;
     if (proposal.agentId) {
-      const agent = this.agents.get(proposal.agentId);
+      agent = await this.agents.get(proposal.agentId,'default-paper');
       agentRiskBudgetUsd = agent.riskBudgetUsd;
       if (agent.status !== 'ACTIVE') throw new BadRequestException('Orders can only be submitted by an ACTIVE agent');
       if (agent.symbol !== proposal.symbol) throw new BadRequestException('Order symbol does not match the agent watch symbol');
     }
-    if (proposal.side === 'SELL' && this.office.heldQuantity(proposal.symbol, proposal.agentId) < proposal.quantity) {
+    const sellableQuantity = proposal.agentId
+      ? this.office.heldQuantity(proposal.symbol, proposal.agentId)
+      : this.office.heldManualQuantity(proposal.symbol);
+    if (proposal.side === 'SELL' && sellableQuantity < proposal.quantity) {
       throw new BadRequestException('Paper account does not hold enough units to sell; short selling is disabled');
     }
-    // Paper orders are simulated market orders around the supplied reference price.
-    // Fixed spread and slippage are explicit conservative assumptions.
-    const spreadRate = 4 / 10000;
-    const slippageRate = 2 / 10000;
-    const fillPrice = proposal.limitPrice * (proposal.side === 'BUY' ? 1 + spreadRate / 2 + slippageRate : 1 - spreadRate / 2 - slippageRate);
+
+    const execution = simulatePaperExecution(proposal);
+    const fillPrice = execution.fillPrice;
     const executionProposal = { ...proposal, limitPrice: fillPrice };
-    const notional = calculateOrderNotional(proposal.quantity, fillPrice);
+    const notional = execution.notionalUsd;
     const snapshot = this.office.getPortfolio();
     const dailyLossUsd = Math.max(0, snapshot.startingCash - snapshot.equity);
-    const risk = evaluatePaperOrder(executionProposal, { killSwitchActive: this.office.isKillSwitchActive(), liveTradingEnabled: false, ordersToday: snapshot.ordersToday, dailyLossUsd });
+    const risk = evaluatePaperOrder(executionProposal, {
+      killSwitchActive: this.office.isKillSwitchActive(),
+      liveTradingEnabled: false,
+      ordersToday: snapshot.ordersToday,
+      dailyLossUsd,
+    });
     if (notional > agentRiskBudgetUsd) { risk.approved = false; risk.reasons.push('ORDER_NOTIONAL_LIMIT'); }
-    if (proposal.side === 'BUY' && notional + notional * PAPER_FEE_RATE > snapshot.cash) { risk.approved = false; risk.reasons.push('ORDER_NOTIONAL_LIMIT'); }
-    const createdAt = new Date().toISOString();
+    if (proposal.side === 'BUY' && notional + execution.feeUsd > snapshot.cash) {
+      risk.approved = false; risk.reasons.push('ORDER_NOTIONAL_LIMIT');
+    }
+
+    if (proposal.timeInForce === 'GTC' || proposal.orderType === 'LIMIT') {
+      if (proposal.orderType !== 'LIMIT' || proposal.timeInForce !== 'GTC') {
+        throw new BadRequestException('Resting paper orders must use orderType=LIMIT and timeInForce=GTC.');
+      }
+      if (!this.tradingRepository.isEnabled()) throw new BadRequestException('Resting paper orders require PostgreSQL persistence.');
+      const result = await this.tradingRepository.submitPendingOrder({ proposal, risk, agent });
+      this.orders.unshift(result);
+      this.idempotency.set(proposal.idempotencyKey, result);
+      if (result.status === 'PENDING') this.office.recordCommittedPendingOrder();
+      this.office.addEvent(result.status === 'PENDING' ? 'PAPER_ORDER_PENDING' : 'ORDER_REJECTED',
+        result.status === 'PENDING' ? `Resting ${proposal.side} limit order queued for paper execution at ${proposal.limitPrice}.` : `Resting paper order rejected: ${result.risk.reasons.join(', ')}`,
+        proposal.agentId);
+      return result;
+    }
+
+    if (this.tradingRepository.isEnabled()) {
+      const fee = risk.approved ? execution.feeUsd : 0;
+      const result = await this.tradingRepository.submitPaperOrder({
+        proposal, risk, fillPrice, notionalUsd: notional, feeUsd: fee, agent,
+      });
+      const order = result.order;
+      if (result.committed) {
+        if (order.status === 'FILLED' && order.fillPrice !== null) {
+          this.office.recordCommittedFill(proposal.symbol, proposal.agentId, proposal.side, proposal.quantity, order.fillPrice, order.feesUsd);
+          this.office.addEvent('PAPER_FILL', `${proposal.side} ${proposal.quantity} ${proposal.symbol} filled in simulation at ${order.fillPrice.toFixed(2)} (reference ${proposal.limitPrice.toFixed(2)}). Fee ${order.feesUsd} USD.`, proposal.agentId);
+        } else {
+          this.office.addEvent('ORDER_REJECTED', `Paper order rejected: ${order.risk.reasons.join(', ')}`, proposal.agentId);
+        }
+      }
+      this.orders.unshift(order);
+      this.idempotency.set(proposal.idempotencyKey, order);
+      return order;
+    }
+
     if (!risk.approved) {
-      const rejected: PaperOrder = { id: randomUUID(), proposal, status: 'REJECTED', mode: 'PAPER', notionalUsd: notional, feesUsd: 0, fillPrice: null, risk, createdAt };
+      const rejected: PaperOrder = { id: randomUUID(), proposal, status: 'REJECTED', mode: 'PAPER', notionalUsd: notional, feesUsd: 0, fillPrice: null, risk, createdAt: new Date().toISOString() };
       this.orders.unshift(rejected); this.idempotency.set(proposal.idempotencyKey, rejected);
       this.office.addEvent('ORDER_REJECTED', `Paper order rejected: ${risk.reasons.join(', ')}`, proposal.agentId);
       void this.persist().catch(error => console.error('VTO order persistence failed', error));
       return rejected;
     }
-    const fee = Math.round(notional * PAPER_FEE_RATE * 100) / 100;
+    const fee = execution.feeUsd;
     this.office.recordFill(proposal.symbol, proposal.agentId, proposal.side, proposal.quantity, fillPrice, fee);
-    const filled: PaperOrder = { id: randomUUID(), proposal, status: 'FILLED', mode: 'PAPER', notionalUsd: notional, feesUsd: fee, fillPrice, risk, createdAt };
+    const filled: PaperOrder = { id: randomUUID(), proposal, status: 'FILLED', mode: 'PAPER', notionalUsd: notional, feesUsd: fee, fillPrice, risk, createdAt: new Date().toISOString() };
     this.orders.unshift(filled); this.idempotency.set(proposal.idempotencyKey, filled);
     this.office.addEvent('PAPER_FILL', `${proposal.side} ${proposal.quantity} ${proposal.symbol} filled in simulation at ${fillPrice.toFixed(2)} (reference ${proposal.limitPrice.toFixed(2)}). Fee ${fee} USD.`, proposal.agentId);
     void this.persist().catch(error => console.error('VTO order persistence failed', error));
     return filled;
   }
+  async applyFill(orderId: string, quantity: number, referencePrice: number): Promise<PaperOrder> {
+    if (!this.tradingRepository.isEnabled()) throw new BadRequestException('Resting paper orders require PostgreSQL.');
+    const order = this.orders.find(item => item.id === orderId) ?? (await this.tradingRepository.listOrders(2000)).find(item => item.id === orderId);
+    if (!order) throw new BadRequestException('Paper order not found.');
+    if (order.status !== 'PENDING' && order.status !== 'PARTIALLY_FILLED') throw new BadRequestException('Only open paper orders can receive fills.');
+    if (order.proposal.side === 'BUY' && referencePrice > order.proposal.limitPrice) throw new BadRequestException('Buy limit cannot fill above its limit price.');
+    if (order.proposal.side === 'SELL' && referencePrice < order.proposal.limitPrice) throw new BadRequestException('Sell limit cannot fill below its limit price.');
+    const execution = simulatePaperExecution({ ...order.proposal, quantity, limitPrice: referencePrice });
+    if (order.proposal.side === 'BUY' && execution.fillPrice > order.proposal.limitPrice) throw new BadRequestException('Simulated slippage would breach the buy limit.');
+    if (order.proposal.side === 'SELL' && execution.fillPrice < order.proposal.limitPrice) throw new BadRequestException('Simulated slippage would breach the sell limit.');
+    let updated: PaperOrder;
+    try {
+      updated = await this.tradingRepository.applyPaperFill(orderId, quantity, execution.fillPrice, execution.feeUsd);
+    } catch (error) {
+      throw new BadRequestException(error instanceof Error ? error.message : 'Paper fill failed.');
+    }
+    const index = this.orders.findIndex(item => item.id === orderId);
+    if (index >= 0) this.orders[index] = updated; else this.orders.unshift(updated);
+    this.idempotency.set(updated.proposal.idempotencyKey, updated);
+    this.office.recordCommittedFill(updated.proposal.symbol, updated.proposal.agentId, updated.proposal.side, quantity, execution.fillPrice, execution.feeUsd, false);
+    this.office.addEvent('PAPER_PARTIAL_FILL', `${updated.proposal.side} ${quantity} ${updated.proposal.symbol} simulated at ${execution.fillPrice}; order state ${updated.status}.`, updated.proposal.agentId);
+    return updated;
+  }
+
+  async cancel(orderId: string, reason?: string): Promise<PaperOrder> {
+    if (!this.tradingRepository.isEnabled()) throw new BadRequestException('Order cancellation requires PostgreSQL.');
+    let updated: PaperOrder;
+    try { updated = await this.tradingRepository.cancelOpenOrder(orderId, reason); }
+    catch (error) { throw new BadRequestException(error instanceof Error ? error.message : 'Order cancellation failed.'); }
+    const index = this.orders.findIndex(item => item.id === orderId);
+    if (index >= 0) this.orders[index] = updated; else this.orders.unshift(updated);
+    this.idempotency.set(updated.proposal.idempotencyKey, updated);
+    this.office.addEvent('PAPER_ORDER_CANCELLED', `Paper order ${orderId} cancelled.`, updated.proposal.agentId);
+    return updated;
+  }
+
+  async matchOpenOrders(getMarketPrice: (symbol: string) => number): Promise<number> {
+    if (!this.tradingRepository.isEnabled()) return 0;
+    let fills = 0;
+    const openOrders = this.orders.filter(order => order.status === 'PENDING' || order.status === 'PARTIALLY_FILLED');
+    for (const order of openOrders) {
+      const marketPrice = getMarketPrice(order.proposal.symbol);
+      const crossed = order.proposal.side === 'BUY'
+        ? marketPrice <= order.proposal.limitPrice
+        : marketPrice >= order.proposal.limitPrice;
+      if (!crossed) continue;
+      const remaining = order.proposal.quantity - (order.filledQuantity ?? 0);
+      // Deterministic simulated liquidity: at most 25% of the remaining size per
+      // automation cycle. This is explicitly a paper fill model, not an order book.
+      const candidate = Math.floor(remaining * 0.25 * 1_000_000) / 1_000_000;
+      const quantity = candidate < 0.000001 ? remaining : candidate;
+      try {
+        await this.applyFill(order.id, quantity, marketPrice);
+        fills += 1;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (!message.includes('limit') && !message.includes('slippage') && !message.includes('no longer open') && !message.includes('remaining order quantity')) throw error;
+      }
+    }
+    return fills;
+  }
+
 }

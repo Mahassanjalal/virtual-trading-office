@@ -6,5 +6,5 @@ import { OrdersModule } from '../orders/orders.module';
 import { AutomationController } from './automation.controller';
 import { AutomationService } from './automation.service';
 
-@Module({ imports: [AgentsModule, MarketModule, OfficeModule, OrdersModule], controllers: [AutomationController], providers: [AutomationService] })
+@Module({ imports: [AgentsModule, MarketModule, OfficeModule, OrdersModule], controllers: [AutomationController], providers: [AutomationService], exports: [AutomationService] })
 export class AutomationModule {}
