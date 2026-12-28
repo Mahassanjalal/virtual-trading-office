@@ -26,11 +26,14 @@ describe('ResearchGenerationProvider', () => {
   });
 
   it('returns a validated proposal and estimates usage cost without enabling tools', async () => {
-    const fetchMock = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
-      new Response(JSON.stringify({
+    const fetchMock = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      expect(String(url)).toContain('/chat/completions');
+      expect(init?.method).toBe('POST');
+      return new Response(JSON.stringify({
         choices: [{ message: { content: JSON.stringify(validDraft) } }],
         usage: { prompt_tokens: 100, completion_tokens: 50 },
-      }), { status: 200 }));
+      }), { status: 200 });
+    });
     vi.stubGlobal('fetch', fetchMock);
     const provider = new ResearchGenerationProvider();
 
