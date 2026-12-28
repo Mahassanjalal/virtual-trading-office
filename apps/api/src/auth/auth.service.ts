@@ -110,10 +110,10 @@ export class AuthService implements OnModuleInit {
     await this.assertLoginNotLocked(identifierHash);
     const rows = await this.persistence.transaction(async client => {
       const result = await client.query<UserRow>(
-        `SELECT u.user_id,u.account_id,u.email,u.password_hash,m.role,u.is_active
+        `SELECT u.user_id,m.account_id,u.email,u.password_hash,m.role,u.is_active
          FROM vto_users u
-         JOIN vto_account_memberships m ON m.user_id=u.user_id AND m.account_id=u.account_id
-         WHERE u.account_id=$1 AND u.email=$2`,
+         JOIN vto_account_memberships m ON m.user_id=u.user_id
+         WHERE m.account_id=$1 AND u.email=$2`,
         [accountId, email],
       );
       return result.rows;
