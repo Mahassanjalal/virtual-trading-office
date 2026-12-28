@@ -1,44 +1,33 @@
 # Virtual Trading Office API
 
-NestJS modular API. The current implementation is paper-only and uses seeded agent data and in-memory state. Restarting the API resets agents created during runtime, orders, positions, portfolio, and events.
+NestJS API. Current implementation is paper-only, in-memory, and uses an explicitly synthetic random-walk market feed. All state resets on API restart.
 
 ## Run locally
-From repository root:
 ```bash
 pnpm install
+docker compose up -d postgres redis
 pnpm dev:api
+pnpm dev
 ```
-API defaults to http://localhost:3000/api/v1. The web dev server defaults to http://localhost:5173. Set `WEB_ORIGIN` and `API_PORT` in your local environment if needed.
+API: http://localhost:3000/api/v1 · Web: http://localhost:5173
 
-## Endpoints
-- `GET /health` — mode, kill-switch and storage status.
-- `GET /agents`, `GET /agents/:id` — agent list/detail.
-- `POST /agents` — create agent (new agents start PAUSED).
-- `PATCH /agents/:id/status` — change state to ACTIVE/WATCHING/PAUSED/STOPPED.
-- `GET /portfolio` — paper account snapshot.
+## API endpoints
+- `GET /health` — mode, kill switch, uptime and storage status.
+- `GET /agents`, `GET /agents/:id`, `POST /agents`, `PATCH /agents/:id/status`.
+- `GET /portfolio` — cash, market-valued equity, positions, realized/unrealized P&L and fees.
+- `GET /orders`, `POST /orders` — risk-checked paper orders.
 - `GET /events` — recent office event journal.
-- `GET /orders` — recent paper orders.
-- `POST /orders` — submit a paper proposal; validated and risk checked before simulated fill.
-- `POST /risk/kill-switch` — block new paper orders.
-- `POST /risk/resume` — resume paper orders (live execution remains unavailable).
+- `GET /market` — synthetic quote snapshot; source is explicitly SIMULATED.
+- `GET /market/:symbol/history?limit=100` — synthetic tick history; use `BTC-USD`, `ETH-USD`, or `SOL-USD`.
+- `GET /automation/status`, `POST /automation/start`, `POST /automation/stop` — control the automated paper strategy runner.
+- `POST /risk/kill-switch`, `POST /risk/resume` — global paper order breaker.
 
-Example paper proposal:
-```json
-{
-  "agentId": "agent-01",
-  "symbol": "BTC/USD",
-  "side": "BUY",
-  "quantity": 0.001,
-  "limitPrice": 50000,
-  "idempotencyKey": "d2bb4db0-53d8-4d18-97a6-6ab4cb22f12e"
-}
-```
+## Automated strategies
+Agents with ACTIVE status are evaluated every 10 seconds after the operator explicitly starts the runner. Supported strategy names are matched to deterministic rules: EMA trend, momentum, RSI/mean reversion, breakout, volatility momentum, and simple scalper momentum. Each agent trades only its configured symbol, only long positions, with a $300 target notional, its configured risk budget, a 2-minute cooldown, and the existing global order/loss caps. Signals and simulated order outcomes are journaled.
 
-## Safety/limitations
-- API forces PAPER mode; no live broker or exchange adapters are present.
-- Every order is checked by deterministic risk logic; rejected orders carry reason codes.
-- Configured prototype cap is $500 notional/order, 100 filled orders/day, $500 realized loss/day, and a global kill switch.
-- Short selling is disabled; SELL requires a held quantity.
-- Fees are modeled at 0.10%; fills are simulated at submitted limit price with no market data, spread, slippage, or partial fills.
-- State is in-memory and not safe for production or multi-instance deployments.
-- No authentication yet: do not expose this API to the public internet or connect it to real accounts.
+## Safety and limitations
+- Market prices are a synthetic random walk, not real exchange data and not suitable for testing strategy profitability.
+- Orders simulate instant fills at the latest synthetic price with a 0.10% fee. No spread, slippage, partial fills or latency.
+- Live mode and broker/exchange execution are not implemented.
+- Agents, prices, orders, positions and events are in-memory and reset on restart. This is not yet production-ready or multi-instance safe.
+- No authentication is implemented. Keep the API local/private and never connect this prototype to real accounts.

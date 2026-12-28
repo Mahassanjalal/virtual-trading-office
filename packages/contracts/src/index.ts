@@ -43,3 +43,11 @@ export interface MarketSnapshot {
   quotes: MarketQuote[]; lastUpdatedAt: string;
 }
 export interface MarketTick { symbol: string; price: number; timestamp: string; }
+export interface StrategySignal {
+  action: 'BUY' | 'SELL' | 'HOLD'; strategy: string; reason: string; indicatorValue?: number;
+}
+export interface AutomationStatus {
+  running: boolean; mode: 'PAPER'; marketSource: 'SIMULATED'; intervalMs: number;
+  cycles: number; signals: number; ordersSubmitted: number;
+  lastCycleAt?: string; lastError?: string;
+}
