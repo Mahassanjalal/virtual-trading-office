@@ -1,4 +1,5 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import type { AgentStatus, CreateAgentInput, TradingAgent } from '@vto/contracts';
 import { PAPER_SYMBOL_ALLOWLIST } from '@vto/trading-domain';
 
@@ -29,9 +30,9 @@ export class AgentsService {
     return agent;
   }
   create(input: CreateAgentInput): TradingAgent {
-    if (!(PAPER_SYMBOL_ALLOWLIST as readonly string[]).includes(input.symbol)) throw new Error('Symbol is not supported in paper mode');
+    if (!(PAPER_SYMBOL_ALLOWLIST as readonly string[]).includes(input.symbol)) throw new BadRequestException('Symbol is not supported in paper mode');
     const now = new Date().toISOString();
-    const agent: TradingAgent = { id: `agent-${crypto.randomUUID()}`, ...input, status: 'PAUSED', riskBudgetUsd: input.riskBudgetUsd ?? 250, createdAt: now, updatedAt: now };
+    const agent: TradingAgent = { id: `agent-${randomUUID()}`, ...input, status: 'PAUSED', riskBudgetUsd: input.riskBudgetUsd ?? 250, createdAt: now, updatedAt: now };
     this.agents.set(agent.id, agent);
     return agent;
   }
