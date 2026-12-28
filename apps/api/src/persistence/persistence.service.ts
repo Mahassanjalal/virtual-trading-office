@@ -1,5 +1,7 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { Pool } from 'pg';
+import { readdir, readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { Pool, type PoolClient } from 'pg';
 
 @Injectable()
 export class PersistenceService implements OnModuleInit, OnModuleDestroy {
@@ -9,22 +11,66 @@ export class PersistenceService implements OnModuleInit, OnModuleDestroy {
     const connectionString = process.env.DATABASE_URL;
     if (connectionString) this.pool = new Pool({ connectionString, max: 8, idleTimeoutMillis: 30000, connectionTimeoutMillis: 5000 });
   }
+
   async onModuleInit(): Promise<void> {
     if (!this.pool) return;
-    await this.pool.query(`CREATE TABLE IF NOT EXISTS vto_state (
-      state_key TEXT PRIMARY KEY,
-      payload JSONB NOT NULL,
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )`);
+    await this.runMigrations();
     this.ready = true;
   }
+
+  private async runMigrations(): Promise<void> {
+    if (!this.pool) return;
+    const migrationDir = resolve(__dirname, '../../migrations');
+    const files = (await readdir(migrationDir)).filter(file => /^\d+_[a-z0-9_-]+\.sql$/i.test(file)).sort();
+    await this.pool.query(`CREATE TABLE IF NOT EXISTS vto_schema_migrations (
+      migration_name TEXT PRIMARY KEY,
+      applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`);
+    for (const file of files) {
+      const client = await this.pool.connect();
+      try {
+        await client.query('BEGIN');
+        const applied = await client.query('SELECT migration_name FROM vto_schema_migrations WHERE migration_name = $1 FOR UPDATE', [file]);
+        if (applied.rowCount === 0) {
+          const sql = await readFile(resolve(migrationDir, file), 'utf8');
+          await client.query(sql);
+          await client.query('INSERT INTO vto_schema_migrations(migration_name) VALUES ($1)', [file]);
+        }
+        await client.query('COMMIT');
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        throw new Error(`Database migration ${file} failed: ${error instanceof Error ? error.message : String(error)}`);
+      } finally {
+        client.release();
+      }
+    }
+  }
+
   async onModuleDestroy(): Promise<void> { await this.pool?.end(); }
   isEnabled(): boolean { return this.ready; }
+
+  async transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+    if (!this.ready || !this.pool) throw new Error('PostgreSQL persistence is not configured; transactional writes are unavailable.');
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await work(client);
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async load<T>(key: string): Promise<T | null> {
     if (!this.ready || !this.pool) return null;
     const result = await this.pool.query<{ payload: T }>('SELECT payload FROM vto_state WHERE state_key = $1', [key]);
     return result.rows[0]?.payload ?? null;
   }
+
   async save<T>(key: string, payload: T): Promise<void> {
     if (!this.ready || !this.pool) return;
     await this.pool.query(
