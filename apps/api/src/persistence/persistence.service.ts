@@ -20,8 +20,17 @@ export class PersistenceService implements OnModuleInit, OnModuleDestroy {
 
   private async runMigrations(): Promise<void> {
     if (!this.pool) return;
-    const migrationDir = resolve(__dirname, '../../migrations');
-    const files = (await readdir(migrationDir)).filter(file => /^\d+_[a-z0-9_-]+\.sql$/i.test(file)).sort();
+    const candidates = [resolve(__dirname, '../migrations'), resolve(__dirname, '../../migrations')];
+    let migrationDir: string | undefined;
+    let files: string[] = [];
+    for (const candidate of candidates) {
+      try {
+        files = (await readdir(candidate)).filter(file => /^\d+_[a-z0-9_-]+\.sql$/i.test(file)).sort();
+        migrationDir = candidate;
+        break;
+      } catch { /* try the next packaged/source migration directory */ }
+    }
+    if (!migrationDir) throw new Error('SQL migration directory is missing. Package apps/api/migrations with the API deployment.');
     await this.pool.query(`CREATE TABLE IF NOT EXISTS vto_schema_migrations (
       migration_name TEXT PRIMARY KEY,
       applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
