@@ -11,6 +11,7 @@ export interface RiskContext {
   killSwitchActive: boolean;
   liveTradingEnabled: false;
   ordersToday: number;
+  dailyLossUsd: number;
 }
 export function evaluatePaperOrder(proposal: OrderProposal, context: RiskContext): RiskDecision {
   const reasons: RiskReason[] = [];
@@ -22,6 +23,7 @@ export function evaluatePaperOrder(proposal: OrderProposal, context: RiskContext
   const notional = proposal.quantity * proposal.limitPrice;
   if (!Number.isFinite(notional) || notional > PAPER_MAX_ORDER_NOTIONAL_USD) reasons.push('ORDER_NOTIONAL_LIMIT');
   if (context.ordersToday >= PAPER_MAX_ORDERS_PER_DAY) reasons.push('DAILY_ORDER_LIMIT');
+  if (!Number.isFinite(context.dailyLossUsd) || context.dailyLossUsd >= PAPER_DAILY_LOSS_LIMIT_USD) reasons.push('DAILY_LOSS_LIMIT');
   return { approved: reasons.length === 0, reasons, checkedAt: new Date().toISOString() };
 }
 export function calculateOrderNotional(quantity: number, price: number): number {
