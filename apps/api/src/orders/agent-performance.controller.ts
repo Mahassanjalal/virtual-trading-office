@@ -8,8 +8,8 @@ export class AgentPerformanceController {
   constructor(private readonly agents: AgentsService, private readonly orders: OrdersService, private readonly office: OfficeService) {}
 
   @Get(':id/performance')
-  get(@Param('id') id: string) {
-    this.agents.get(id);
+  async get(@Param('id') id: string) {
+    await this.agents.get(id);
     const orders = this.orders.listForAgent(id);
     const filled = orders.filter(order => order.status === 'FILLED');
     const rejected = orders.filter(order => order.status === 'REJECTED');

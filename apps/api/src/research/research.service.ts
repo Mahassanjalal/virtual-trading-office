@@ -111,7 +111,7 @@ export class ResearchService {
       await audit(client,user,'RESEARCH_PROPOSAL_DEPLOYED_PAPER','STRATEGY_PROPOSAL',proposalId,{mode:'PAPER'});
       return { proposal: mapProposal(result.rows[0]), strategyName: selected.rows[0].strategy_name, symbol: selected.rows[0].symbol };
     });
-    const paperAgent = this.agents.create({ name: deployed.strategyName.slice(0,80), symbol: deployed.symbol, strategy: deployed.strategyName, riskBudgetUsd: 250 });
+    const paperAgent = await this.agents.create({ name: deployed.strategyName.slice(0,80), symbol: deployed.symbol, strategy: deployed.strategyName, riskBudgetUsd: 250 }, user.accountId);
     return { ...deployed.proposal, paperAgent, activationRequired: true };
   }
 }

@@ -3,11 +3,14 @@ import { randomUUID } from 'node:crypto';
 import type { AgentStatus, CreateAgentInput, TradingAgent } from '@vto/contracts';
 import { PAPER_SYMBOL_ALLOWLIST } from '@vto/trading-domain';
 import { PersistenceService } from '../persistence/persistence.service';
+import { AgentsRepository } from './agents.repository';
+
+const DEFAULT_ACCOUNT = 'default-paper';
 
 @Injectable()
 export class AgentsService implements OnModuleInit {
   private readonly agents = new Map<string, TradingAgent>();
-  constructor(private readonly persistence: PersistenceService) {
+  constructor(private readonly persistence: PersistenceService, private readonly repository: AgentsRepository) {
     const seed: CreateAgentInput[] = [
       { name: 'Atlas', symbol: 'BTC/USD', strategy: 'Trend following' },
       { name: 'Nova', symbol: 'ETH/USD', strategy: 'Momentum' },
@@ -24,28 +27,55 @@ export class AgentsService implements OnModuleInit {
       riskBudgetUsd: input.riskBudgetUsd ?? 500, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
     }));
   }
+
   async onModuleInit(): Promise<void> {
+    if (this.repository.isEnabled()) {
+      await this.repository.seedDefault(DEFAULT_ACCOUNT,[...this.agents.values()]);
+      return;
+    }
     const saved = await this.persistence.load<TradingAgent[]>('agents.registry');
     if (saved?.length) { this.agents.clear(); saved.forEach(agent => this.agents.set(agent.id, agent)); }
     else await this.persist();
   }
-  private persist(): Promise<void> { return this.persistence.save('agents.registry', this.list()); }
-  list(): TradingAgent[] { return [...this.agents.values()]; }
-  get(id: string): TradingAgent {
-    const agent = this.agents.get(id);
+
+  private persist(): Promise<void> { return this.persistence.save('agents.registry', this.listFromMemory()); }
+  private listFromMemory(): TradingAgent[] { return [...this.agents.values()]; }
+
+  async list(accountId = DEFAULT_ACCOUNT): Promise<TradingAgent[]> {
+    if (this.repository.isEnabled()) return this.repository.list(accountId);
+    return accountId === DEFAULT_ACCOUNT ? this.listFromMemory() : [];
+  }
+
+  async get(id: string, accountId = DEFAULT_ACCOUNT): Promise<TradingAgent> {
+    if (this.repository.isEnabled()) {
+      const agent = await this.repository.get(accountId,id);
+      if (!agent) throw new NotFoundException(`Agent ${id} not found in this paper account`);
+      return agent;
+    }
+    const agent = accountId === DEFAULT_ACCOUNT ? this.agents.get(id) : undefined;
     if (!agent) throw new NotFoundException(`Agent ${id} not found`);
     return agent;
   }
-  create(input: CreateAgentInput): TradingAgent {
+
+  async create(input: CreateAgentInput, accountId = DEFAULT_ACCOUNT): Promise<TradingAgent> {
     if (!(PAPER_SYMBOL_ALLOWLIST as readonly string[]).includes(input.symbol)) throw new BadRequestException('Symbol is not supported in paper mode');
     const now = new Date().toISOString();
     const agent: TradingAgent = { id: `agent-${randomUUID()}`, ...input, status: 'PAUSED', riskBudgetUsd: input.riskBudgetUsd ?? 250, createdAt: now, updatedAt: now };
+    if (this.repository.isEnabled()) return this.repository.create(accountId,agent);
+    if (accountId !== DEFAULT_ACCOUNT) throw new BadRequestException('Non-default paper accounts require PostgreSQL persistence.');
     this.agents.set(agent.id, agent);
     void this.persist().catch(error => console.error('VTO agent persistence failed', error));
     return agent;
   }
-  setStatus(id: string, status: AgentStatus): TradingAgent {
-    const agent = this.get(id);
+
+  async setStatus(id: string, status: AgentStatus, accountId = DEFAULT_ACCOUNT): Promise<TradingAgent> {
+    if (this.repository.isEnabled()) {
+      const updated = await this.repository.setStatus(accountId,id,status);
+      if (!updated) throw new NotFoundException(`Agent ${id} not found in this paper account`);
+      return updated;
+    }
+    if (accountId !== DEFAULT_ACCOUNT) throw new NotFoundException(`Agent ${id} not found`);
+    const agent = await this.get(id,accountId);
     const updated = { ...agent, status, updatedAt: new Date().toISOString() };
     this.agents.set(id, updated);
     void this.persist().catch(error => console.error('VTO agent persistence failed', error));
