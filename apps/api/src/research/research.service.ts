@@ -1,4 +1,4 @@
-import { BadGatewayException, BadRequestException, ConflictException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, ConflictException, HttpException, Injectable, NotFoundException, TooManyRequestsException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { PersistenceService } from '../persistence/persistence.service';
 import type { AuthenticatedUser } from '../auth/auth.types';
@@ -75,6 +75,28 @@ export class ResearchService {
     if (!allowedSymbols.includes(input.symbol)) throw new BadRequestException('Unsupported paper symbol.');
     const runId = randomUUID();
     const model = process.env.VTO_RESEARCH_MODEL ?? 'gpt-4.1-mini';
+    const dailyLimit = positiveLimit(process.env.VTO_RESEARCH_MAX_RUNS_PER_ACCOUNT_PER_DAY,20,1000);
+    const concurrentLimit = positiveLimit(process.env.VTO_RESEARCH_MAX_CONCURRENT_RUNS_PER_ACCOUNT,2,20);
+    await this.persistence.transaction(async client => {
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [`vto-ai-research:${user.accountId}`]);
+      const usage = await client.query<{ daily_count: string; in_flight_count: string }>(
+        `SELECT COUNT(*) FILTER (WHERE created_at >= NOW()-INTERVAL '1 day')::text AS daily_count,
+          COUNT(*) FILTER (WHERE status='IN_PROGRESS' AND created_at >= NOW()-INTERVAL '10 minutes')::text AS in_flight_count
+         FROM vto_ai_research_runs WHERE account_id=$1`,
+        [user.accountId],
+      );
+      if (Number(usage.rows[0]?.daily_count ?? 0) >= dailyLimit) {
+        throw new TooManyRequestsException('Daily AI research generation limit reached for this account.');
+      }
+      if (Number(usage.rows[0]?.in_flight_count ?? 0) >= concurrentLimit) {
+        throw new TooManyRequestsException('Concurrent AI research generation limit reached for this account.');
+      }
+      await client.query(
+        `INSERT INTO vto_ai_research_runs(run_id,account_id,requested_by,provider,model,prompt_version,status)
+         VALUES($1,$2,$3,'openai-compatible',$4,'research-proposal-v1','IN_PROGRESS')`,
+        [runId,user.accountId,user.userId,model],
+      );
+    });
     let generated: Awaited<ReturnType<ResearchGenerationProvider['generate']>>;
     try {
       generated = await this.generation.generate({
@@ -89,9 +111,9 @@ export class ResearchService {
       try {
         await this.persistence.transaction(async client => {
           await client.query(
-            `INSERT INTO vto_ai_research_runs(run_id,account_id,requested_by,provider,model,prompt_version,status,error_code)
-             VALUES($1,$2,$3,'openai-compatible',$4,'research-proposal-v1','FAILED',$5)`,
-            [runId,user.accountId,user.userId,model,errorCode],
+            `UPDATE vto_ai_research_runs SET status='FAILED',error_code=$3,finished_at=NOW()
+             WHERE run_id=$1 AND account_id=$2`,
+            [runId,user.accountId,errorCode],
           );
           await audit(client,user,'RESEARCH_GENERATION_FAILED','AI_RESEARCH_RUN',runId,{model,errorCode});
         });
@@ -118,10 +140,10 @@ export class ResearchService {
             JSON.stringify(generated.draft.riskAssessment)],
         );
         await client.query(
-          `INSERT INTO vto_ai_research_runs(run_id,account_id,requested_by,proposal_id,provider,model,prompt_version,
-            status,input_tokens,output_tokens,estimated_cost_usd)
-           VALUES($1,$2,$3,$4,$5,$6,$7,'SUCCEEDED',$8,$9,$10)`,
-          [runId,user.accountId,user.userId,proposalId,generated.provider,generated.model,generated.promptVersion,
+          `UPDATE vto_ai_research_runs SET proposal_id=$3,provider=$4,model=$5,prompt_version=$6,status='SUCCEEDED',
+            input_tokens=$7,output_tokens=$8,estimated_cost_usd=$9,finished_at=NOW()
+           WHERE run_id=$1 AND account_id=$2`,
+          [runId,user.accountId,proposalId,generated.provider,generated.model,generated.promptVersion,
             generated.inputTokens,generated.outputTokens,generated.estimatedCostUsd],
         );
         await audit(client,user,'RESEARCH_PROPOSAL_CREATED_AI','STRATEGY_PROPOSAL',proposalId,{
@@ -135,11 +157,10 @@ export class ResearchService {
       try {
         await this.persistence.transaction(async client => {
           await client.query(
-            `INSERT INTO vto_ai_research_runs(run_id,account_id,requested_by,provider,model,prompt_version,status,
-              input_tokens,output_tokens,estimated_cost_usd,error_code)
-             VALUES($1,$2,$3,$4,$5,$6,'FAILED',$7,$8,$9,'PERSISTENCE_FAILED')`,
-            [runId,user.accountId,user.userId,generated.provider,generated.model,generated.promptVersion,
-              generated.inputTokens,generated.outputTokens,generated.estimatedCostUsd],
+            `UPDATE vto_ai_research_runs SET status='FAILED',input_tokens=$3,output_tokens=$4,
+              estimated_cost_usd=$5,error_code='PERSISTENCE_FAILED',finished_at=NOW()
+             WHERE run_id=$1 AND account_id=$2`,
+            [runId,user.accountId,generated.inputTokens,generated.outputTokens,generated.estimatedCostUsd],
           );
           await audit(client,user,'RESEARCH_GENERATION_PERSISTENCE_FAILED','AI_RESEARCH_RUN',runId,{
             model:generated.model,inputTokens:generated.inputTokens,outputTokens:generated.outputTokens,
@@ -210,6 +231,12 @@ export class ResearchService {
     const paperAgent = await this.agents.create({ name: deployed.strategyName.slice(0,80), symbol: deployed.symbol, strategy: deployed.strategyName, riskBudgetUsd: 250 }, user.accountId);
     return { ...deployed.proposal, paperAgent, activationRequired: true };
   }
+}
+
+function positiveLimit(value: string | undefined, fallback: number, maximum: number): number {
+  if (value === undefined || value.trim() === '') return fallback;
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed > 0 && parsed <= maximum ? parsed : fallback;
 }
 
 function mapProposal(row: ProposalDbRow): StrategyProposal {
