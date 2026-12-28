@@ -63,7 +63,8 @@ export class TradingRepository {
         'SELECT cash_usd::text, realized_pnl_usd::text, fees_usd::text, orders_today FROM vto_account_balances WHERE account_id = $1 FOR UPDATE',
         [ACCOUNT_ID],
       );
-      if (!balance.rowCount) throw new Error('Default paper account is not initialized. Apply database migrations first.');
+      const accountBalance = balance.rows[0];
+      if (!accountBalance) throw new Error('Default paper account is not initialized. Apply database migrations first.');
 
       const existing = await client.query<OrderRow>(
         `SELECT order_id, agent_id, idempotency_key, symbol, side, quantity::text, limit_price::text,
@@ -72,7 +73,8 @@ export class TradingRepository {
          FROM vto_orders WHERE account_id = $1 AND idempotency_key = $2`,
         [ACCOUNT_ID, proposal.idempotencyKey],
       );
-      if (existing.rowCount) return { order: mapOrder(existing.rows[0]), committed: false };
+      const existingOrder = existing.rows[0];
+      if (existingOrder) return { order: mapOrder(existingOrder), committed: false };
 
       if (agent) {
         await client.query(
@@ -93,7 +95,7 @@ export class TradingRepository {
       let actualFillPrice: number | null = status === 'FILLED' ? fillPrice : null;
 
       if (status === 'FILLED') {
-        const currentCash = Number(balance.rows[0].cash_usd);
+        const currentCash = Number(accountBalance.cash_usd);
         if (proposal.side === 'BUY' && notionalUsd + feeUsd > currentCash) {
           finalRisk = { ...risk, approved: false, reasons: [...risk.reasons, 'ORDER_NOTIONAL_LIMIT'] };
           status = 'REJECTED'; actualFee = 0; actualFillPrice = null;
@@ -130,7 +132,7 @@ export class TradingRepository {
         );
         if (proposal.side === 'BUY') {
           const oldQty = oldPosition.rowCount ? Number(oldPosition.rows[0].quantity) : 0;
-          const oldAvg = oldPosition.rowCount ? Number(oldPosition.rows[0].average_entry_price) : 0;
+          const oldAvg = oldPosition.rowCount ? Number(currentPosition.average_entry_price) : 0;
           const nextQty = oldQty + proposal.quantity;
           const nextAvg = (oldQty * oldAvg + proposal.quantity * actualFillPrice) / nextQty;
           await client.query(
@@ -141,7 +143,9 @@ export class TradingRepository {
             [ACCOUNT_ID, proposal.agentId ?? null, ownerKey, proposal.symbol, nextQty, nextAvg],
           );
         } else {
-          const oldQty = Number(oldPosition.rows[0].quantity);
+          const currentPosition = oldPosition.rows[0];
+          if (!currentPosition) throw new Error('Position disappeared during locked paper sell transaction.');
+          const oldQty = Number(currentPosition.quantity);
           const remaining = Math.max(0, oldQty - proposal.quantity);
           if (remaining <= 1e-10) {
             await client.query('DELETE FROM vto_positions WHERE account_id=$1 AND owner_key=$2 AND symbol=$3', [ACCOUNT_ID, ownerKey, proposal.symbol]);
@@ -186,7 +190,9 @@ export class TradingRepository {
          FROM vto_orders WHERE order_id=$1`,
         [orderId],
       );
-      return { order: mapOrder(result.rows[0]), committed: true };
+      const insertedOrder = result.rows[0];
+      if (!insertedOrder) throw new Error('Paper order transaction committed without returning its order row.');
+      return { order: mapOrder(insertedOrder), committed: true };
     });
   }
 }
