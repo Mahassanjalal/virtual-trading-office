@@ -28,12 +28,12 @@ export class AutomationService implements OnModuleDestroy {
     try{
       if(this.office.isKillSwitchActive()){this.stop();return;}
       if(!this.market.isFresh()){this.lastError='Market feed became stale; paper automation was stopped.';this.office.addEvent('AUTOMATION_MARKET_STALE',this.lastError);this.stop();return;}
-      for(const agent of this.agents.list().filter(item=>item.status==='ACTIVE'))this.evaluateAgent(agent);
+      for(const agent of this.agents.list().filter(item=>item.status==='ACTIVE')) await this.evaluateAgent(agent);
       this.cycles+=1;this.lastCycleAt=new Date().toISOString();this.lastError=undefined;
     }catch(error){this.lastError=error instanceof Error?error.message:String(error);this.office.addEvent('AUTOMATION_ERROR',this.lastError);}
     finally{this.cycleInProgress=false;}
   }
-  private evaluateAgent(agent:TradingAgent):void{
+  private async evaluateAgent(agent:TradingAgent):Promise<void>{
     const history=this.market.getHistory(agent.symbol,100).map(tick=>tick.price);const signal=evaluateStrategy(agent.strategy,history);
     if(signal.action==='HOLD')return;this.signals+=1;
     const held=this.office.heldQuantity(agent.symbol,agent.id);
@@ -43,7 +43,7 @@ export class AutomationService implements OnModuleDestroy {
     const notional=Math.min(agent.riskBudgetUsd,MAX_TARGET_NOTIONAL_USD,snapshot.cash*0.03);
     const quantity=signal.action==='SELL'?held:Math.floor((notional/price)*1_000_000)/1_000_000;
     if(quantity<=0||quantity*price<10)return;
-    const order=this.orders.submit({agentId:agent.id,symbol:agent.symbol,side:signal.action,quantity,limitPrice:price,idempotencyKey:`auto-${agent.id}-${signal.action}-${Date.now()}`});
+    const order=await this.orders.submit({agentId:agent.id,symbol:agent.symbol,side:signal.action,quantity,limitPrice:price,idempotencyKey:`auto-${agent.id}-${signal.action}-${Date.now()}`});
     this.lastTradeAt.set(agent.id,Date.now());this.ordersSubmitted+=1;
     this.office.addEvent('STRATEGY_SIGNAL',`${signal.action}: ${signal.reason} Paper order status ${order.status}.`,agent.id);
   }
