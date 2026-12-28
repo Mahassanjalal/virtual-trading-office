@@ -1,4 +1,6 @@
-import { Controller, Get, Param } from '@nestjs/common';
+import { Controller, Get, Param, Req } from '@nestjs/common';
+import type { Request } from 'express';
+import type { AuthenticatedUser } from '../auth/auth.types';
 import { AgentsService } from '../agents/agents.service';
 import { OfficeService } from '../office/office.service';
 import { OrdersService } from './orders.service';
@@ -8,8 +10,9 @@ export class AgentPerformanceController {
   constructor(private readonly agents: AgentsService, private readonly orders: OrdersService, private readonly office: OfficeService) {}
 
   @Get(':id/performance')
-  async get(@Param('id') id: string) {
-    await this.agents.get(id);
+  async get(@Req() request: Request,@Param('id') id: string) {
+    const accountId=(request as Request & {user:AuthenticatedUser}).user.accountId;
+    await this.agents.get(id,accountId);
     const orders = this.orders.listForAgent(id);
     const filled = orders.filter(order => order.status === 'FILLED');
     const rejected = orders.filter(order => order.status === 'REJECTED');

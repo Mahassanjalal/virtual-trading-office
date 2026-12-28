@@ -14,7 +14,7 @@ describe('AuthService', () => {
 
   it('derives the authenticated role from the active account membership', async () => {
     const query = vi.fn().mockResolvedValue({ rows: [{
-      user_id: 'user-1', account_id: 'paper-team-2', email: 'member@example.com',
+      user_id: 'user-1', account_id: 'default-paper', email: 'member@example.com',
       role: 'VIEWER', is_active: true, expires_at: new Date(Date.now() + 60_000),
     }] });
     const persistence = {
@@ -25,7 +25,7 @@ describe('AuthService', () => {
     const service = new AuthService(persistence);
     const user = await service.authenticate('opaque-token');
     expect(user).toEqual({
-      userId: 'user-1', accountId: 'paper-team-2', email: 'member@example.com', role: 'VIEWER',
+      userId: 'user-1', accountId: 'default-paper', email: 'member@example.com', role: 'VIEWER',
     });
     expect(query.mock.calls[0]?.[0]).toContain('JOIN vto_account_memberships');
     expect(query.mock.calls[0]?.[0]).toContain('s.active_account_id');

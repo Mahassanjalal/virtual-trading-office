@@ -21,6 +21,9 @@ export class AuthGuard implements CanActivate {
     const header = request.headers.authorization;
     if (!header?.startsWith('Bearer ')) throw new UnauthorizedException('A bearer access token is required.');
     const user = await this.auth.authenticate(header.slice(7).trim());
+    if (user.accountId !== 'default-paper') {
+      throw new ForbiddenException('This account is not enabled for trading access yet. Account-scoped execution is not available.');
+    }
     request.user = user;
     const allowed = this.reflector.getAllAndOverride<VtoRole[]>(VTO_ROLES_KEY, [context.getHandler(), context.getClass()]);
     if (allowed?.length && !allowed.includes(user.role)) {
