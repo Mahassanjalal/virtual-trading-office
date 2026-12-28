@@ -130,4 +130,34 @@ describe.skipIf(!enabled)('PostgreSQL account isolation and concurrency', () => 
     expect(Number(balances.rows.find(row => row.account_id === accountA)?.cash_usd)).toBe(10000);
     expect(Number(balances.rows.find(row => row.account_id === accountB)?.cash_usd)).toBe(9900);
   });
+
+  it('serializes a partial fill racing with cancellation without overfilling', async () => {
+    const accountId = await createAccount();
+    const proposal = {
+      symbol: 'BTC/USD', side: 'BUY' as const, quantity: 0.01, limitPrice: 10000,
+      orderType: 'LIMIT' as const, timeInForce: 'GTC' as const,
+      idempotencyKey: `fill-cancel-race-${randomUUID()}`,
+    };
+    const risk = { approved: true, reasons: [], checkedAt: new Date().toISOString() };
+    const submitted = await trading().submitPendingOrder({ accountId, proposal, risk });
+    const orderId = submitted.order.id;
+
+    await Promise.allSettled([
+      trading().applyPaperFill(orderId,0.005,9900,0,accountId),
+      trading().cancelOpenOrder(orderId,'integration fill/cancel race',accountId),
+    ]);
+
+    const order = await db().transaction(client => client.query<{status:string;filled_quantity:string}>(
+      'SELECT status,filled_quantity::text FROM vto_orders WHERE account_id=$1 AND order_id=$2',
+      [accountId,orderId],
+    ));
+    const fills = await db().transaction(client => client.query<{quantity:string}>(
+      'SELECT quantity::text FROM vto_order_fills WHERE account_id=$1 AND order_id=$2',
+      [accountId,orderId],
+    ));
+    expect(order.rows[0].status).toBe('CANCELLED');
+    expect(Number(order.rows[0].filled_quantity)).toBeGreaterThanOrEqual(0);
+    expect(Number(order.rows[0].filled_quantity)).toBeLessThanOrEqual(0.005);
+    expect(fills.rows.reduce((sum,row)=>sum+Number(row.quantity),0)).toBe(Number(order.rows[0].filled_quantity));
+  });
 });
