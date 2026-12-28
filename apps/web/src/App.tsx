@@ -2,7 +2,7 @@ import { Canvas } from '@react-three/fiber';
 import { ContactShadows, Environment, Html, OrbitControls } from '@react-three/drei';
 import { Activity, Bot, CircleDollarSign, Gauge, Pause, Play, ShieldCheck, VolumeX } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { vtoApi, type ApiAgent, type ApiEvent, type ApiHealth, type ApiPortfolio } from './api';
+import { vtoApi, type ApiAgent, type ApiAutomationStatus, type ApiEvent, type ApiHealth, type ApiMarketSnapshot, type ApiPortfolio } from './api';
 
 type AgentStatus = 'ACTIVE' | 'WATCHING' | 'PAUSED' | 'STOPPED';
 type Trader = { id:string; name:string; symbol:string; strategy:string; status:AgentStatus; pnl:number; riskBudgetUsd:number; color:string };
@@ -52,13 +52,13 @@ export default function App(){
  const [apiHealth,setApiHealth]=useState<ApiHealth|null>(null);
  const [portfolio,setPortfolio]=useState<ApiPortfolio|null>(null);
  const [apiEvents,setApiEvents]=useState<ApiEvent[]>([]);
- const [apiOnline,setApiOnline]=useState(false);
+ const [apiOnline,setApiOnline]=useState(false);\n const [market,setMarket]=useState<ApiMarketSnapshot|null>(null);\n const [automation,setAutomation]=useState<ApiAutomationStatus|null>(null);\n const [actionError,setActionError]=useState<string|null>(null);
  useEffect(()=>{
   let mounted=true;
   const refresh=async()=>{try{
-   const [health,agents,account,events]=await Promise.all([vtoApi.health(),vtoApi.agents(),vtoApi.portfolio(),vtoApi.events()]);
+   const [health,agents,account,events,quotes,runner]=await Promise.all([vtoApi.health(),vtoApi.agents(),vtoApi.portfolio(),vtoApi.events(),vtoApi.market(),vtoApi.automation()]);
    if(!mounted)return;
-   setApiHealth(health);setPortfolio(account);setApiEvents(events);setTraders(agents.map(mapAgent));setApiOnline(true);
+   setApiHealth(health);setPortfolio(account);setApiEvents(events);setMarket(quotes);setAutomation(runner);setTraders(agents.map(mapAgent));setApiOnline(true);
   }catch{if(mounted)setApiOnline(false);}};
   void refresh();const timer=window.setInterval(()=>void refresh(),5000);
   return()=>{mounted=false;window.clearInterval(timer);};
@@ -69,7 +69,7 @@ export default function App(){
  const equity=portfolio?.equity??10381.21;
  const returnPct=portfolio?((portfolio.equity-portfolio.startingCash)/portfolio.startingCash)*100:3.81;
  const runningCount=apiOnline?traders.filter(t=>t.status==='ACTIVE').length:5;
- async function togglePause(){if(apiOnline){try{if(paused)await vtoApi.resume();else await vtoApi.killSwitch();const health=await vtoApi.health();setApiHealth(health);}catch{setLocalPaused(!localPaused);}}else setLocalPaused(!localPaused);}
+ async function togglePause(){if(apiOnline){try{if(paused)await vtoApi.resume();else await vtoApi.killSwitch();const health=await vtoApi.health();setApiHealth(health);}catch{setLocalPaused(!localPaused);}}else setLocalPaused(!localPaused);}\n async function toggleAutomation(){try{setActionError(null);const next=automation?.running?await vtoApi.stopAutomation():await vtoApi.startAutomation();setAutomation(next);}catch(error){setActionError(error instanceof Error?error.message:'Automation action failed');}}
  return <main className="app-shell">
   <header className="topbar"><div className="brand"><div className="brand-mark"><Activity size={18}/></div><div><strong>Virtual Trading Office</strong><span>v0.2.0 · PAPER / SYNTHETIC DEMO</span></div></div><div className="live-state"><i style={{background:apiOnline?'#48d6a3':'#f7c35d'}}/> {apiOnline?'API connected · Paper mode':'Local demo · API offline'} <b>· No real orders</b></div><div className="top-profit"><span>{apiOnline?'Paper net P&L':'Demo P&L'}</span><strong className={totalPnl>=0?'positive':'negative'}>{totalPnl>=0?'+':''}${totalPnl.toFixed(2)}</strong><small>{apiOnline?'API ACCOUNT':'SYNTHETIC ONLY'}</small></div></header>
   <section className="metrics">
@@ -78,7 +78,7 @@ export default function App(){
    <div><span><Bot size={15}/> Agents</span><strong>{runningCount} <em>/ {traders.length} configured</em></strong><small>{apiOnline?'Loaded from NestJS API':'Local synthetic agents'}</small></div>
    <div><span><ShieldCheck size={15}/> Risk guard</span><strong className="safe">{apiOnline&&apiHealth?.killSwitchActive?'KILL SWITCH':'PAPER SAFE'}</strong><small>Live execution disabled</small></div>
   </section>
-  <section className="workspace"><div className="scene-panel">
+  <section className="market-automation"><div className="market-strip"><div className="market-strip-title"><strong>Market watch</strong><span>SIMULATED feed · never live prices</span></div>{market?.quotes.map(quote=><div className="quote" key={quote.symbol}><span>{quote.symbol}</span><strong>{quote.price.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}</strong><small className={quote.change24hPct>=0?'positive':'negative'}>{quote.change24hPct>=0?'+':''}{quote.change24hPct.toFixed(2)}%</small></div>)}</div><div className="runner-controls"><div><strong>Strategy automation</strong><span>{automation?.running?'RUNNING · PAPER ORDERS AUTO-SUBMITTED':'STOPPED · Awaiting operator start'} · {automation?.ordersSubmitted??0} orders · {automation?.cycles??0} cycles</span></div><button className={automation?.running?'stop':'resume'} disabled={!apiOnline} onClick={()=>void toggleAutomation()}>{automation?.running?<Pause size={15}/>:<Play size={15}/>} {automation?.running?'Stop bots':'Start paper bots'}</button></div>{actionError&&<p className="action-error">{actionError}</p>}</section>\n  <section className="workspace"><div className="scene-panel">
    <div className="scene-heading"><div><strong>AI Trading Floor</strong><span>Click a trader to inspect · Drag to orbit · Scroll to zoom</span></div><div className="scene-actions"><button title="Sound is muted"><VolumeX size={15}/></button><button onClick={()=>void togglePause()} className={paused?'resume':'stop'}>{paused?<Play size={15}/>:<Pause size={15}/>} {paused?'Resume paper':'Global stop'}</button></div></div>
    <div className="scene-canvas"><Canvas shadows camera={{position:[11,10,13],fov:40}} dpr={[1,1.5]}><OfficeScene traders={traders} selected={selected} onSelect={setSelected}/></Canvas><div className="scene-watermark">3D OFFICE · {apiOnline?'API AGENTS':'SIMULATED AGENTS'}</div></div>
    <div className="floor-legend"><span><i className="green"/> Active</span><span><i className="yellow"/> Watching</span><span><i className="red"/> Paused / stopped</span><span><Gauge size={13}/> {apiOnline?'API event journal':'Synthetic event feed'}</span></div>
