@@ -15,11 +15,14 @@ export interface StrategyProposal {
 
 @Injectable()
 export class ResearchService {
-  constructor(private readonly persistence: PersistenceService) {
-    if (!persistence.isEnabled()) throw new Error('Research governance requires PostgreSQL-backed audit and proposal storage.');
+  constructor(private readonly persistence: PersistenceService) {}
+
+  private ensureDatabase(): void {
+    if (!this.persistence.isEnabled()) throw new BadRequestException('Research governance requires PostgreSQL-backed proposal and audit storage.');
   }
 
   async list(user: AuthenticatedUser): Promise<StrategyProposal[]> {
+    this.ensureDatabase();
     return this.persistence.transaction(async client => {
       const result = await client.query<any>(
         `SELECT proposal_id,strategy_name,symbol,timeframe,parameters,thesis,evidence,risk_assessment,status,
@@ -32,6 +35,7 @@ export class ResearchService {
   }
 
   async create(user: AuthenticatedUser, input: CreateStrategyProposalDto): Promise<StrategyProposal> {
+    this.ensureDatabase();
     const allowedSymbols = ['BTC/USD','ETH/USD','SOL/USD'];
     if (!allowedSymbols.includes(input.symbol)) throw new BadRequestException('Unsupported paper symbol.');
     // Proposal text and evidence are inert data. They are never interpreted as instructions
@@ -54,6 +58,7 @@ export class ResearchService {
   }
 
   async review(user: AuthenticatedUser, proposalId: string, decision: 'APPROVE'|'REJECT', comment?: string): Promise<StrategyProposal> {
+    this.ensureDatabase();
     return this.persistence.transaction(async client => {
       const selected = await client.query<any>(
         'SELECT proposal_id,created_by,status FROM vto_strategy_proposals WHERE account_id=$1 AND proposal_id=$2 FOR UPDATE',
@@ -77,6 +82,7 @@ export class ResearchService {
   }
 
   async deployPaper(user: AuthenticatedUser, proposalId: string): Promise<StrategyProposal> {
+    this.ensureDatabase();
     return this.persistence.transaction(async client => {
       const selected = await client.query<any>(
         'SELECT proposal_id,status,reviewed_by FROM vto_strategy_proposals WHERE account_id=$1 AND proposal_id=$2 FOR UPDATE',
