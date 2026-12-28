@@ -7,6 +7,7 @@ import { Pool, type PoolClient } from 'pg';
 export class PersistenceService implements OnModuleInit, OnModuleDestroy {
   private readonly pool?: Pool;
   private ready = false;
+  private readonly advisoryLockReleases = new Set<() => Promise<void>>();
   constructor() {
     const connectionString = process.env.DATABASE_URL;
     if (connectionString) this.pool = new Pool({ connectionString, max: 8, idleTimeoutMillis: 30000, connectionTimeoutMillis: 5000 });
@@ -55,7 +56,10 @@ export class PersistenceService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async onModuleDestroy(): Promise<void> { await this.pool?.end(); }
+  async onModuleDestroy(): Promise<void> {
+    await Promise.all([...this.advisoryLockReleases].map(release => release().catch(error => console.error('VTO advisory lock cleanup failed',error))));
+    await this.pool?.end();
+  }
   isEnabled(): boolean { return this.ready; }
 
   async transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
@@ -81,12 +85,15 @@ export class PersistenceService implements OnModuleInit, OnModuleDestroy {
       const lock = await client.query<{ acquired: boolean }>('SELECT pg_try_advisory_lock(hashtextextended($1,0)) AS acquired',[key]);
       if (!lock.rows[0]?.acquired) { client.release(); return null; }
       let released = false;
-      return async () => {
+      const release = async () => {
         if (released) return;
         released = true;
+        this.advisoryLockReleases.delete(release);
         try { await client.query('SELECT pg_advisory_unlock(hashtextextended($1,0))',[key]); }
         finally { client.release(); }
       };
+      this.advisoryLockReleases.add(release);
+      return release;
     } catch (error) { client.release(); throw error; }
   }
 
