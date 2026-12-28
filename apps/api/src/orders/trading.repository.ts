@@ -131,7 +131,7 @@ export class TradingRepository {
         );
         if (proposal.side === 'BUY') {
           const oldQty = oldPosition.rowCount ? Number(oldPosition.rows[0].quantity) : 0;
-          const oldAvg = oldPosition.rowCount ? Number(currentPosition.average_entry_price) : 0;
+          const oldAvg = oldPosition.rowCount ? Number(oldPosition.rows[0].average_entry_price) : 0;
           const nextQty = oldQty + proposal.quantity;
           const nextAvg = (oldQty * oldAvg + proposal.quantity * actualFillPrice) / nextQty;
           await client.query(
