@@ -43,7 +43,7 @@ Agents with ACTIVE status are evaluated every 10 seconds after the operator expl
 
 ## Safety and limitations
 - Market prices are a synthetic random walk, not real exchange data and not suitable for testing strategy profitability.
-- Paper orders currently simulate instant fills at the latest synthetic price with a 0.10% fee. No spread, slippage, partial fills or latency.
+- Paper orders simulate immediate market fills with a fixed 4 bps spread and 2 bps adverse slippage around the supplied reference price, plus a 0.10% fee. This remains simplified: no depth/size impact, partial fills, queue position, exchange latency or funding costs.
 - Backtests use supplied candles and a simplified next-candle-open fill model with fixed slippage/fees. The latest 50 summaries/results and imported candle batches are persisted through the existing JSONB snapshot store when PostgreSQL is configured. Candle imports are operator-supplied, not fetched from a provider. No user identity, walk-forward validation or benchmark exists.
 - Live mode and broker/exchange execution are not implemented.
 - PostgreSQL JSONB snapshot persistence remains single-instance only. Migration 0002 defines normalized tables but current services do not use them; transaction-safe order/ledger writes are still pending.

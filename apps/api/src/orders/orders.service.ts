@@ -31,10 +31,16 @@ export class OrdersService implements OnModuleInit {
     if (proposal.side === 'SELL' && this.office.heldQuantity(proposal.symbol, proposal.agentId) < proposal.quantity) {
       throw new BadRequestException('Paper account does not hold enough units to sell; short selling is disabled');
     }
-    const notional = calculateOrderNotional(proposal.quantity, proposal.limitPrice);
+    // Paper orders are simulated market orders around the supplied reference price.
+    // Fixed spread and slippage are explicit conservative assumptions.
+    const spreadRate = 4 / 10000;
+    const slippageRate = 2 / 10000;
+    const fillPrice = proposal.limitPrice * (proposal.side === 'BUY' ? 1 + spreadRate / 2 + slippageRate : 1 - spreadRate / 2 - slippageRate);
+    const executionProposal = { ...proposal, limitPrice: fillPrice };
+    const notional = calculateOrderNotional(proposal.quantity, fillPrice);
     const snapshot = this.office.getPortfolio();
     const dailyLossUsd = Math.max(0, snapshot.startingCash - snapshot.equity);
-    const risk = evaluatePaperOrder(proposal, { killSwitchActive: this.office.isKillSwitchActive(), liveTradingEnabled: false, ordersToday: snapshot.ordersToday, dailyLossUsd });
+    const risk = evaluatePaperOrder(executionProposal, { killSwitchActive: this.office.isKillSwitchActive(), liveTradingEnabled: false, ordersToday: snapshot.ordersToday, dailyLossUsd });
     if (notional > agentRiskBudgetUsd) { risk.approved = false; risk.reasons.push('ORDER_NOTIONAL_LIMIT'); }
     if (proposal.side === 'BUY' && notional + notional * PAPER_FEE_RATE > snapshot.cash) { risk.approved = false; risk.reasons.push('ORDER_NOTIONAL_LIMIT'); }
     const createdAt = new Date().toISOString();
@@ -46,10 +52,10 @@ export class OrdersService implements OnModuleInit {
       return rejected;
     }
     const fee = Math.round(notional * PAPER_FEE_RATE * 100) / 100;
-    this.office.recordFill(proposal.symbol, proposal.agentId, proposal.side, proposal.quantity, proposal.limitPrice, fee);
-    const filled: PaperOrder = { id: randomUUID(), proposal, status: 'FILLED', mode: 'PAPER', notionalUsd: notional, feesUsd: fee, fillPrice: proposal.limitPrice, risk, createdAt };
+    this.office.recordFill(proposal.symbol, proposal.agentId, proposal.side, proposal.quantity, fillPrice, fee);
+    const filled: PaperOrder = { id: randomUUID(), proposal, status: 'FILLED', mode: 'PAPER', notionalUsd: notional, feesUsd: fee, fillPrice, risk, createdAt };
     this.orders.unshift(filled); this.idempotency.set(proposal.idempotencyKey, filled);
-    this.office.addEvent('PAPER_FILL', `${proposal.side} ${proposal.quantity} ${proposal.symbol} filled in simulation at ${proposal.limitPrice}. Fee ${fee} USD.`, proposal.agentId);
+    this.office.addEvent('PAPER_FILL', `${proposal.side} ${proposal.quantity} ${proposal.symbol} filled in simulation at ${fillPrice.toFixed(2)} (reference ${proposal.limitPrice.toFixed(2)}). Fee ${fee} USD.`, proposal.agentId);
     void this.persist().catch(error => console.error('VTO order persistence failed', error));
     return filled;
   }

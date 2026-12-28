@@ -22,9 +22,18 @@ describe('paper order lifecycle', () => {
     expect(order.mode).toBe('PAPER');
     expect(order.risk.approved).toBe(true);
     expect(order.feesUsd).toBe(0.05);
+    expect(order.fillPrice).toBeGreaterThan(proposal.limitPrice);
     expect(office.heldQuantity('BTC/USD')).toBe(0.001);
     expect(office.heldQuantity('BTC/USD', 'agent-01')).toBe(0.001);
     expect(office.getPortfolio().ordersToday).toBe(1);
+  });
+  it('applies adverse execution pricing to sell fills', () => {
+    const { orders, office } = setup();
+    orders.submit(proposal);
+    const sell = orders.submit({ ...proposal, side: 'SELL', quantity: 0.001, idempotencyKey: 'd2bb4db0-53d8-4d18-97a6-6ab4cb22f124' });
+    expect(sell.status).toBe('FILLED');
+    expect(sell.fillPrice).toBeLessThan(proposal.limitPrice);
+    expect(office.heldQuantity('BTC/USD', 'agent-01')).toBe(0);
   });
   it('returns the original order for a repeated idempotency key', () => {
     const { orders, office } = setup();
