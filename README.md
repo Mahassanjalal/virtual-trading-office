@@ -27,7 +27,6 @@ A private, safety-first trading workstation prototype with a 3D virtual office, 
 
 ## Important limitations
 - Paper-only. No broker adapter, broker credentials, broker order route or real-money execution. `LIVE_TRADING_ENABLED=false` remains mandatory.
-- A single API process runs one account's automation loop at a time; separate accounts use separate distributed PostgreSQL leases and can run on separate API instances.
 - GTC orders use a simplified simulated-liquidity model (up to 25% of remaining quantity per automation cycle), not exchange depth, queue priority, latency or realistic market impact.
 - Market WebSocket events contain public market data only. Private account-event WebSocket delivery is not implemented.
 - Metrics are basic process/application counters; distributed tracing, structured logs, alert routing and SLO dashboards remain outstanding.
