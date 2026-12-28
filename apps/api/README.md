@@ -19,6 +19,8 @@ API: http://localhost:3000/api/v1 · Web: http://localhost:5173
 - `GET /events` — recent office event journal.
 - `GET /market` — synthetic quote snapshot; source is explicitly SIMULATED.
 - `GET /market/:symbol/history?limit=100` — synthetic tick history; use `BTC-USD`, `ETH-USD`, or `SOL-USD`.
+- `POST /market/candles` — validate/import caller-supplied historical OHLC candles by allowlisted symbol and timeframe.
+- `GET /market/candles?symbol=BTC/USD&timeframe=1h` — retrieve the latest stored historical candles.
 - `GET /automation/status`, `POST /automation/start`, `POST /automation/stop` — control the automated paper strategy runner.
 - `POST /risk/kill-switch`, `POST /risk/resume` — global paper order breaker.
 - `POST /backtests` — run and save a historical candle simulation using caller-supplied OHLC JSON (30–20,000 candles).
@@ -42,7 +44,7 @@ Agents with ACTIVE status are evaluated every 10 seconds after the operator expl
 ## Safety and limitations
 - Market prices are a synthetic random walk, not real exchange data and not suitable for testing strategy profitability.
 - Paper orders currently simulate instant fills at the latest synthetic price with a 0.10% fee. No spread, slippage, partial fills or latency.
-- Backtests use supplied candles and a simplified next-candle-open fill model with fixed slippage/fees. The latest 50 summaries/results are persisted through the existing JSONB snapshot store when PostgreSQL is configured. No market provider ingestion, user identity, walk-forward validation or benchmark exists.
+- Backtests use supplied candles and a simplified next-candle-open fill model with fixed slippage/fees. The latest 50 summaries/results and imported candle batches are persisted through the existing JSONB snapshot store when PostgreSQL is configured. Candle imports are operator-supplied, not fetched from a provider. No user identity, walk-forward validation or benchmark exists.
 - Live mode and broker/exchange execution are not implemented.
 - PostgreSQL JSONB snapshot persistence remains single-instance only. Migration 0002 defines normalized tables but current services do not use them; transaction-safe order/ledger writes are still pending.
 - No authentication is implemented. Keep the API local/private and never connect this prototype to real accounts.

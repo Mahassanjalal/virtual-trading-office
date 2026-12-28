@@ -34,7 +34,7 @@
 - [ ] API/E2E tests, concurrency/idempotency tests and observability.
 
 ## Milestone 4 — Backtesting/data
-- [x] Pure historical candle backtest engine with next-open fills, configurable fees/slippage, long-only sizing, drawdown, win-rate, profit-factor and exposure metrics.\n- [ ] Historical candles ingestion, quality checks, persisted replay/backtest runs and UI.
+- [x] Pure historical candle backtest engine with next-open fills, configurable fees/slippage, long-only sizing, drawdown, win-rate, profit-factor and exposure metrics.\n- [ ] External historical market-data provider adapters and scheduled ingestion.\n- [x] Validated manual historical OHLC candle import/storage API with deduplication and bounded retention.\n- [x] Persisted latest 50 backtest run summaries/results and list endpoint.
 - [x] Validated paper-only backtest API accepting caller-supplied OHLC candles.
 - [x] Web backtest panel with editable sample candles and core performance metrics.
 - [ ] Out-of-sample/walk-forward evaluation, benchmark, overfit caveats.
