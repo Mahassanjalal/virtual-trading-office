@@ -12,26 +12,28 @@ export class AutomationService implements OnModuleDestroy {
   private timer?:ReturnType<typeof setInterval>; private running=false; private cycleInProgress=false;
   private cycles=0; private signals=0; private ordersSubmitted=0; private lastCycleAt?:string; private lastError?:string;
   private readonly lastTradeAt=new Map<string,number>();
+  private releaseRunnerLock?: () => Promise<void>;
   constructor(private readonly agents:AgentsService,private readonly market:MarketDataService,private readonly orders:OrdersService,private readonly office:OfficeService,private readonly persistence:PersistenceService){}
   onModuleDestroy():void{this.stop();}
   status():AutomationStatus{return{running:this.running,mode:'PAPER',marketSource:this.market.getSnapshot().source,intervalMs:CYCLE_INTERVAL_MS,cycles:this.cycles,signals:this.signals,ordersSubmitted:this.ordersSubmitted,lastCycleAt:this.lastCycleAt,lastError:this.lastError};}
-  start():AutomationStatus{
+  async start():Promise<AutomationStatus>{
     if(this.running)return this.status();
     if(this.office.isKillSwitchActive())throw new Error('Deactivate the global paper kill switch before starting the strategy runner.');
     if(!this.market.isFresh())throw new Error('Market data is not fresh. Wait for a healthy market feed before starting paper automation.');
+    if(this.persistence.isEnabled()){
+      const release=await this.persistence.acquireAdvisoryLock('vto-paper-automation-runner');
+      if(!release)throw new Error('Paper automation is already running on another API instance.');
+      this.releaseRunnerLock=release;
+    }
     this.running=true;this.lastError=undefined;
     this.office.addEvent('AUTOMATION_STARTED','Automated strategy runner started in PAPER mode. All orders remain simulated.');
     void this.runCycle();this.timer=setInterval(()=>void this.runCycle(),CYCLE_INTERVAL_MS);return this.status();
   }
-  stop():AutomationStatus{if(this.timer)clearInterval(this.timer);this.timer=undefined;this.running=false;return this.status();}
+  stop():AutomationStatus{if(this.timer)clearInterval(this.timer);this.timer=undefined;this.running=false;const release=this.releaseRunnerLock;this.releaseRunnerLock=undefined;if(release)void release().catch(error=>console.error('VTO automation lock release failed',error));return this.status();}
   private async runCycle():Promise<void>{
     if(!this.running||this.cycleInProgress)return;this.cycleInProgress=true;
-    try{
-      if(this.persistence.isEnabled()){
-        const lock=await this.persistence.withAdvisoryLock('vto-paper-automation-cycle',()=>this.executeCycle());
-        if(!lock.acquired)return;
-      }else await this.executeCycle();
-    }catch(error){this.lastError=error instanceof Error?error.message:String(error);this.office.addEvent('AUTOMATION_ERROR',this.lastError);}
+    try{await this.executeCycle();}
+    catch(error){this.lastError=error instanceof Error?error.message:String(error);this.office.addEvent('AUTOMATION_ERROR',this.lastError);}
     finally{this.cycleInProgress=false;}
   }
   private async executeCycle():Promise<void>{

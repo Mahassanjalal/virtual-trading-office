@@ -74,6 +74,22 @@ export class PersistenceService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  async acquireAdvisoryLock(key: string): Promise<(() => Promise<void>) | null> {
+    if (!this.ready || !this.pool) return null;
+    const client = await this.pool.connect();
+    try {
+      const lock = await client.query<{ acquired: boolean }>('SELECT pg_try_advisory_lock(hashtextextended($1,0)) AS acquired',[key]);
+      if (!lock.rows[0]?.acquired) { client.release(); return null; }
+      let released = false;
+      return async () => {
+        if (released) return;
+        released = true;
+        try { await client.query('SELECT pg_advisory_unlock(hashtextextended($1,0))',[key]); }
+        finally { client.release(); }
+      };
+    } catch (error) { client.release(); throw error; }
+  }
+
   async withAdvisoryLock<T>(key: string, work: () => Promise<T>): Promise<{ acquired: boolean; value?: T }> {
     if (!this.ready || !this.pool) return { acquired: false };
     const client = await this.pool.connect();
