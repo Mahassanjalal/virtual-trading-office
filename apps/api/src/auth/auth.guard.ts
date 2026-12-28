@@ -23,7 +23,7 @@ export class AuthGuard implements CanActivate {
     const user = await this.auth.authenticate(header.slice(7).trim());
     request.user = user;
     const allowed = this.reflector.getAllAndOverride<VtoRole[]>(VTO_ROLES_KEY, [context.getHandler(), context.getClass()]);
-    if (allowed?.length && !allowed.includes(user.role) && !(['OWNER','ADMIN'] as VtoRole[]).includes(user.role)) {
+    if (allowed?.length && !allowed.includes(user.role)) {
       throw new ForbiddenException('Your role is not permitted to perform this operation.');
     }
     return true;
