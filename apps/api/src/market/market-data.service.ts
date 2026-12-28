@@ -3,6 +3,7 @@ import type { MarketQuote, MarketSnapshot, MarketTick } from '@vto/contracts';
 import { OfficeService } from '../office/office.service';
 import { PersistenceService } from '../persistence/persistence.service';
 import { BinanceMarketDataProvider } from './binance-market.provider';
+import { MarketGateway } from './market.gateway';
 const BASE_PRICES: Record<string, number> = { 'BTC/USD': 65000, 'ETH/USD': 3200, 'SOL/USD': 160 };
 const TICK_INTERVAL_MS = 5000;
 const STALE_AFTER_MS = 15000;
@@ -17,7 +18,7 @@ export class MarketDataService implements OnModuleInit, OnModuleDestroy {
   private lastUpdatedAt = '';
   private lastError?: string;
   private readonly source = (process.env.MARKET_DATA_PROVIDER ?? 'binance').toLowerCase() === 'simulated' ? 'SIMULATED' as const : 'BINANCE' as const;
-  constructor(private readonly office: OfficeService, private readonly persistence: PersistenceService, private readonly binance: BinanceMarketDataProvider) {
+  constructor(private readonly office: OfficeService, private readonly persistence: PersistenceService, private readonly binance: BinanceMarketDataProvider, private readonly gateway: MarketGateway) {
     for (const symbol of Object.keys(BASE_PRICES)) { this.history.set(symbol, []); this.tickCounts.set(symbol, 0); }
   }
   async onModuleInit(): Promise<void> {
@@ -59,10 +60,13 @@ export class MarketDataService implements OnModuleInit, OnModuleDestroy {
       if(this.source==='SIMULATED'&&(this.tickCounts.get('BTC/USD')??0)%12===0) this.office.addEvent('MARKET_SIM_TICK','Synthetic market prices updated. This is not live market data.');
       if(this.source==='BINANCE'&&(this.tickCounts.get('BTC/USD')??0)===1) this.office.addEvent('MARKET_PROVIDER_CONNECTED','Connected to Binance public market data. Order execution remains paper-only.');
       void this.persist().catch(error => console.error('VTO market persistence failed', error));
+      this.gateway.publishMarketUpdate({ type:'market:update', snapshot:this.getSnapshot(), ticks });
       return ticks;
     } catch(error) {
       this.lastError=error instanceof Error?error.message:String(error);
-      this.office.addEvent('MARKET_DATA_ERROR',this.lastError); return [];
+      this.office.addEvent('MARKET_DATA_ERROR',this.lastError);
+      this.gateway.publishMarketUpdate({ type:'market:status', snapshot:this.getSnapshot(), error:this.lastError });
+      return [];
     }
   }
   isFresh(): boolean { return Boolean(this.lastUpdatedAt)&&Date.now()-Date.parse(this.lastUpdatedAt)<=STALE_AFTER_MS&&!this.lastError; }
