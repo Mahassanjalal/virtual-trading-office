@@ -9,8 +9,9 @@ import type { AuthenticatedUser } from '../auth/auth.types';
 @Controller()
 export class OfficeController {
   constructor(private readonly office: OfficeService) {}
-  @Get('portfolio') getPortfolio(@Req() request: Request): PortfolioSnapshot {
+  @Get('portfolio') async getPortfolio(@Req() request: Request): Promise<PortfolioSnapshot> {
     const user=(request as Request & {user:AuthenticatedUser}).user;
+    await this.office.refreshAccount(user.accountId);
     return this.office.getPortfolio(user.accountId);
   }
   @Get('events') getEvents(@Req() request: Request): Promise<OfficeEvent[]> {
