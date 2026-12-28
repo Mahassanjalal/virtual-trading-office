@@ -15,10 +15,15 @@ export interface PaperOrder {
   notionalUsd: number; feesUsd: number; fillPrice: number | null;
   risk: RiskDecision; createdAt: string;
 }
+export interface PortfolioPosition {
+  symbol: string; quantity: number; averageEntryPrice: number; markPrice: number;
+  marketValueUsd: number; unrealizedPnlUsd: number;
+}
 export interface PortfolioSnapshot {
   mode: 'PAPER'; currency: 'USD'; startingCash: number; cash: number;
   equity: number; realizedPnl: number; unrealizedPnl: number; fees: number;
   openPositions: number; ordersToday: number; dailyLossLimitUsd: number;
+  positions: PortfolioPosition[];
 }
 export interface OfficeEvent {
   id: string; type: string; agentId?: string; message: string; timestamp: string;
@@ -29,3 +34,12 @@ export interface SystemStatus {
   killSwitchActive: boolean; uptimeSeconds: number; storage: 'IN_MEMORY';
 }
 export interface CreateAgentInput { name: string; symbol: string; strategy: string; riskBudgetUsd?: number; }
+export interface MarketQuote {
+  symbol: string; price: number; change24hPct: number; source: 'SIMULATED';
+  updatedAt: string; tickCount: number;
+}
+export interface MarketSnapshot {
+  source: 'SIMULATED'; status: 'RUNNING' | 'STOPPED'; tickIntervalMs: number;
+  quotes: MarketQuote[]; lastUpdatedAt: string;
+}
+export interface MarketTick { symbol: string; price: number; timestamp: string; }

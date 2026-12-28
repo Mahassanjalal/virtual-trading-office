@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import type { OfficeEvent, PortfolioSnapshot } from '@vto/contracts';
+import type { OfficeEvent, PortfolioPosition, PortfolioSnapshot } from '@vto/contracts';
 import { PAPER_DAILY_LOSS_LIMIT_USD, PAPER_STARTING_CASH_USD } from '@vto/trading-domain';
 
 @Injectable()
@@ -13,6 +13,7 @@ export class OfficeService {
   private ordersToday = 0;
   private readonly positions = new Map<string, number>();
   private readonly averageEntry = new Map<string, number>();
+  private readonly markPrices = new Map<string, number>();
   private readonly startedAt = Date.now();
 
   isKillSwitchActive(): boolean { return this.killSwitchActive; }
@@ -31,15 +32,34 @@ export class OfficeService {
     return event;
   }
   listEvents(): OfficeEvent[] { return this.events.slice(0, 100); }
+  updateMarkPrice(symbol: string, price: number): void {
+    if (Number.isFinite(price) && price > 0) this.markPrices.set(symbol, price);
+  }
+  getPositions(): PortfolioPosition[] {
+    return [...this.positions.entries()].filter(([, quantity]) => quantity !== 0).map(([symbol, quantity]) => {
+      const averageEntryPrice = this.averageEntry.get(symbol) ?? 0;
+      const markPrice = this.markPrices.get(symbol) ?? averageEntryPrice;
+      return {
+        symbol, quantity, averageEntryPrice, markPrice,
+        marketValueUsd: Math.round(quantity * markPrice * 100) / 100,
+        unrealizedPnlUsd: Math.round(quantity * (markPrice - averageEntryPrice) * 100) / 100,
+      };
+    });
+  }
   getPortfolio(): PortfolioSnapshot {
-    const marketValueAtEntry = [...this.positions.entries()].reduce((sum, [symbol, qty]) => sum + Math.abs(qty) * (this.averageEntry.get(symbol) ?? 0), 0);
-    return { mode: 'PAPER', currency: 'USD', startingCash: PAPER_STARTING_CASH_USD, cash: Math.round(this.cash * 100) / 100,
-      equity: Math.round((this.cash + marketValueAtEntry) * 100) / 100, realizedPnl: Math.round(this.realizedPnl * 100) / 100,
-      unrealizedPnl: 0, fees: Math.round(this.fees * 100) / 100,
-      openPositions: [...this.positions.values()].filter(qty => qty !== 0).length,
-      ordersToday: this.ordersToday, dailyLossLimitUsd: PAPER_DAILY_LOSS_LIMIT_USD };
+    const positions = this.getPositions();
+    const marketValue = positions.reduce((sum, position) => sum + position.marketValueUsd, 0);
+    const unrealizedPnl = positions.reduce((sum, position) => sum + position.unrealizedPnlUsd, 0);
+    return {
+      mode: 'PAPER', currency: 'USD', startingCash: PAPER_STARTING_CASH_USD,
+      cash: Math.round(this.cash * 100) / 100, equity: Math.round((this.cash + marketValue) * 100) / 100,
+      realizedPnl: Math.round(this.realizedPnl * 100) / 100, unrealizedPnl: Math.round(unrealizedPnl * 100) / 100,
+      fees: Math.round(this.fees * 100) / 100, openPositions: positions.length,
+      ordersToday: this.ordersToday, dailyLossLimitUsd: PAPER_DAILY_LOSS_LIMIT_USD, positions,
+    };
   }
   heldQuantity(symbol: string): number { return this.positions.get(symbol) ?? 0; }
+  averageEntryPriceFor(symbol: string): number { return this.averageEntry.get(symbol) ?? 0; }
   recordFill(symbol: string, side: 'BUY' | 'SELL', quantity: number, price: number, fee: number): void {
     const current = this.positions.get(symbol) ?? 0;
     if (side === 'BUY') {
@@ -50,7 +70,9 @@ export class OfficeService {
       this.cash -= quantity * price + fee;
     } else {
       this.realizedPnl += (price - (this.averageEntry.get(symbol) ?? price)) * quantity - fee;
-      this.positions.set(symbol, current - quantity);
+      const remaining = current - quantity;
+      this.positions.set(symbol, remaining);
+      if (remaining <= 1e-9) { this.positions.delete(symbol); this.averageEntry.delete(symbol); }
       this.cash += quantity * price - fee;
     }
     this.fees += fee;
