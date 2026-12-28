@@ -1,10 +1,12 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, ConflictException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { PersistenceService } from '../persistence/persistence.service';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import type { CreateStrategyProposalDto } from './research.dto';
 import { AgentsService } from '../agents/agents.service';
 import type { PoolClient } from 'pg';
+import { ResearchGenerationProvider, ResearchProviderError } from './research-generation.provider';
+import type { GenerateStrategyProposalDto } from './generate-strategy-proposal.dto';
 
 interface ProposalDbRow {
   proposal_id:string; strategy_name:string; symbol:string; timeframe:string;
@@ -25,7 +27,7 @@ export interface StrategyProposal {
 
 @Injectable()
 export class ResearchService {
-  constructor(private readonly persistence: PersistenceService, private readonly agents: AgentsService) {}
+  constructor(private readonly persistence: PersistenceService, private readonly agents: AgentsService, private readonly generation: ResearchGenerationProvider) {}
 
   private ensureDatabase(): void {
     if (!this.persistence.isEnabled()) throw new BadRequestException('Research governance requires PostgreSQL-backed proposal and audit storage.');
@@ -65,6 +67,78 @@ export class ResearchService {
       await audit(client,user,'RESEARCH_PROPOSAL_CREATED','STRATEGY_PROPOSAL',id,{status:'PROPOSED'});
       return mapProposal(result.rows[0]);
     });
+  }
+
+  async generate(user: AuthenticatedUser, input: GenerateStrategyProposalDto) {
+    this.ensureDatabase();
+    const allowedSymbols = ['BTC/USD','ETH/USD','SOL/USD'];
+    if (!allowedSymbols.includes(input.symbol)) throw new BadRequestException('Unsupported paper symbol.');
+    const runId = randomUUID();
+    const model = process.env.VTO_RESEARCH_MODEL ?? 'gpt-4.1-mini';
+    let generated: Awaited<ReturnType<ResearchGenerationProvider['generate']>>;
+    try {
+      generated = await this.generation.generate({
+        researchBrief: input.researchBrief,
+        symbol: input.symbol,
+        timeframe: input.timeframe,
+        evidenceUrls: input.evidenceUrls ?? [],
+      });
+    } catch (error) {
+      const errorCode = error instanceof ResearchProviderError ? error.code
+        : error instanceof HttpException ? `HTTP_${error.getStatus()}` : 'GENERATION_FAILED';
+      try {
+        await this.persistence.transaction(async client => {
+          await client.query(
+            `INSERT INTO vto_ai_research_runs(run_id,account_id,requested_by,provider,model,prompt_version,status,error_code)
+             VALUES($1,$2,$3,'openai-compatible',$4,'research-proposal-v1','FAILED',$5)`,
+            [runId,user.accountId,user.userId,model,errorCode],
+          );
+          await audit(client,user,'RESEARCH_GENERATION_FAILED','AI_RESEARCH_RUN',runId,{model,errorCode});
+        });
+      } catch (auditError) {
+        console.error('VTO failed to persist AI research failure audit', auditError);
+      }
+      if (error instanceof HttpException) throw error;
+      throw new BadGatewayException(error instanceof Error ? error.message : 'AI research generation failed.');
+    }
+
+    const evidence = generated.draft.evidenceIndices.map(index => (input.evidenceUrls ?? [])[index]);
+    const proposalId = randomUUID();
+    const created = await this.persistence.transaction(async client => {
+      const result = await client.query<ProposalDbRow>(
+        `INSERT INTO vto_strategy_proposals(proposal_id,account_id,created_by,strategy_name,symbol,timeframe,
+          parameters,thesis,evidence,risk_assessment,status,deployment_mode)
+         VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9::jsonb,$10::jsonb,'PROPOSED','PAPER')
+         RETURNING proposal_id,strategy_name,symbol,timeframe,parameters,thesis,evidence,risk_assessment,status,
+          created_by,reviewed_by,reviewed_at,created_at,updated_at`,
+        [proposalId,user.accountId,user.userId,generated.draft.strategyName,input.symbol,input.timeframe,
+          JSON.stringify(generated.draft.parameters),generated.draft.thesis,JSON.stringify(evidence),
+          JSON.stringify(generated.draft.riskAssessment)],
+      );
+      await client.query(
+        `INSERT INTO vto_ai_research_runs(run_id,account_id,requested_by,proposal_id,provider,model,prompt_version,
+          status,input_tokens,output_tokens,estimated_cost_usd)
+         VALUES($1,$2,$3,$4,$5,$6,$7,'SUCCEEDED',$8,$9,$10)`,
+        [runId,user.accountId,user.userId,proposalId,generated.provider,generated.model,generated.promptVersion,
+          generated.inputTokens,generated.outputTokens,generated.estimatedCostUsd],
+      );
+      await audit(client,user,'RESEARCH_PROPOSAL_CREATED_AI','STRATEGY_PROPOSAL',proposalId,{
+        runId,model:generated.model,evidenceCount:evidence.length,
+        inputTokens:generated.inputTokens,outputTokens:generated.outputTokens,
+        estimatedCostUsd:generated.estimatedCostUsd,
+      });
+      return mapProposal(result.rows[0]);
+    });
+    return {
+      ...created,
+      generation: {
+        runId,provider:generated.provider,model:generated.model,promptVersion:generated.promptVersion,
+        inputTokens:generated.inputTokens,outputTokens:generated.outputTokens,
+        estimatedCostUsd:generated.estimatedCostUsd,
+      },
+      requiresIndependentHumanApproval: true,
+      activationRequired: true,
+    };
   }
 
   async review(user: AuthenticatedUser, proposalId: string, decision: 'APPROVE'|'REJECT', comment?: string): Promise<StrategyProposal> {
