@@ -19,7 +19,7 @@
 - [x] Central deterministic risk gate, symbol allowlist, max order notional, daily order cap, daily realized-loss stop, and kill switch.
 - [x] In-memory portfolio ledger, positions, average entry, fee tracking and event journal.
 - [x] DTO validation, CORS dev setup, API/domain unit test coverage for risk and paper order flow.
-- [x] API docs and GitHub Actions workspace CI workflow.
+- [x] API docs.\n- [ ] GitHub Actions CI (intentionally removed at the owner's request; do not restore until asked).
 - [x] Optional PostgreSQL JSONB snapshot persistence and initial migration for agent, order, portfolio, event, and market state.
 - [ ] Normalize trading entities and add transaction-safe persistence / multi-instance concurrency controls.
 - [ ] Authentication/authorization before remote deployment.
@@ -27,7 +27,7 @@
 - [ ] WebSocket feed.
 
 ## Milestone 3 — Paper trading vertical slice
-- [ ] Realistic fill simulation, spread/slippage, partial fills and order states.
+- [x] Simplified paper fill simulation with fixed spread and adverse slippage.\n- [ ] Partial fills, order lifecycle states, depth/size impact and latency model.
 - [ ] Robust account valuation from market mark prices and unrealized P&L.
 - [ ] Strategy runner and event-driven agent scheduler.
 - [ ] Daily reset/timezone rules, reconciled risk and full risk config.
@@ -53,4 +53,4 @@
 - [ ] Low hard limits, allowlists, alerts, emergency stop and audit.
 
 ## Current status
-Foundation, docs, 3D UI, shared contracts, NestJS API, synthetic market data, deterministic strategy runner, optional PostgreSQL snapshots, paper ledger, risk checks, agent/order/automation endpoints, a pure historical backtest engine, and a caller-supplied-candle backtest API/UI are implemented on the feature branch. Real market data, normalized/transaction-safe database persistence, authentication, persisted backtest runs, AI strategy research, broker/exchange execution, and live trading remain unimplemented. This is an automated synthetic-paper prototype, not yet a production-ready platform; simulated performance is not evidence of profitability.
+Foundation, docs, 3D UI, shared contracts, NestJS API, synthetic market data, deterministic strategy runner, optional PostgreSQL JSONB snapshots, paper ledger, risk checks, spread/slippage-aware simulated fills, per-agent paper analytics, manual historical candle import/storage, saved backtest runs, and a backtest API/UI are implemented on the feature branch. External market-data providers, normalized/transaction-safe order persistence, authentication, WebSockets, partial fills, walk-forward evaluation, AI research, broker/exchange execution, and live trading remain unimplemented. This is an automated synthetic-paper prototype, not yet a production-ready platform; simulated performance is not evidence of profitability.
