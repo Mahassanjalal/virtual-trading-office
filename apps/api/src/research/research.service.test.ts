@@ -4,6 +4,7 @@ import { ResearchService } from './research.service';
 import { PersistenceService } from '../persistence/persistence.service';
 import { AgentsService } from '../agents/agents.service';
 import { ResearchGenerationProvider, ResearchProviderError } from './research-generation.provider';
+import type { PoolClient } from 'pg';
 
 describe('ResearchService',()=>{
   it('fails closed when durable proposal and audit storage is unavailable',async()=>{
