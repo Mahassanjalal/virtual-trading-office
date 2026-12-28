@@ -59,8 +59,8 @@ export class TradingRepository {
     const { proposal, risk, fillPrice, notionalUsd, feeUsd, agent } = input;
     return this.persistence.transaction(async client => {
       // Serializes account-level cash, position and idempotency decisions.
-      const balance = await client.query<{ cash_usd: string; realized_pnl_usd: string; fees_usd: string; orders_today: number }>(
-        'SELECT cash_usd::text, realized_pnl_usd::text, fees_usd::text, orders_today FROM vto_account_balances WHERE account_id = $1 FOR UPDATE',
+      const balance = await client.query<{ cash_usd: string; realized_pnl_usd: string; fees_usd: string; orders_today: number; kill_switch_active: boolean }>(
+        'SELECT cash_usd::text, realized_pnl_usd::text, fees_usd::text, orders_today, kill_switch_active FROM vto_account_balances WHERE account_id = $1 FOR UPDATE',
         [ACCOUNT_ID],
       );
       const accountBalance = balance.rows[0];
@@ -86,8 +86,10 @@ export class TradingRepository {
       }
 
       const orderId = randomUUID();
-      let finalRisk = risk;
-      let status: 'FILLED' | 'REJECTED' = risk.approved ? 'FILLED' : 'REJECTED';
+      let finalRisk = accountBalance.kill_switch_active && risk.approved
+        ? { ...risk, approved: false, reasons: [...risk.reasons, 'KILL_SWITCH_ACTIVE' as const] }
+        : risk;
+      let status: 'FILLED' | 'REJECTED' = finalRisk.approved ? 'FILLED' : 'REJECTED';
       let actualFee = status === 'FILLED' ? feeUsd : 0;
       let actualFillPrice: number | null = status === 'FILLED' ? fillPrice : null;
 
