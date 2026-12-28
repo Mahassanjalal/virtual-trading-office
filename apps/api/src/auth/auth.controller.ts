@@ -6,6 +6,7 @@ import { Roles } from './roles.decorator';
 import { CreateUserDto } from './create-user.dto';
 import type { AuthenticatedUser } from './auth.types';
 import { LoginDto } from './auth.dto';
+import { AddAccountMemberDto } from './add-account-member.dto';
 
 @Controller('auth')
 export class AuthController {
@@ -20,6 +21,13 @@ export class AuthController {
   createAccount(@Req() request: Request) {
     const user=(request as Request & {user:AuthenticatedUser}).user;
     return this.auth.createAccount(user);
+  }
+
+  @Roles('OWNER','ADMIN')
+  @Post('members')
+  addAccountMember(@Req() request: Request, @Body() body: AddAccountMemberDto) {
+    const user=(request as Request & {user:AuthenticatedUser}).user;
+    return this.auth.addAccountMember(user,body.email,body.role);
   }
 
   @Roles('OWNER','ADMIN')
