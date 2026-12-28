@@ -84,7 +84,7 @@ export function ResearchPanel({ online, role, userId }: ResearchPanelProps) {
         <textarea value={evidence} onChange={e=>setEvidence(e.target.value)} rows={2} placeholder="https://example.com/research-source" style={{...inputStyle,marginTop:5,resize:'vertical'}}/>
       </label>
       <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}>
-        <small style={{color:'#8293a9'}}>Provider must be configured by the operator. Account budget: 20 runs/day, 2 concurrent by default.</small>
+        <small style={{color:'#8293a9'}}>Provider must be configured by the operator. Account-scoped daily and concurrent generation budgets are enforced.</small>
         <button disabled={!online||busy||brief.trim().length<30} onClick={()=>void generate()} style={{...buttonStyle,background:'#1e6b5c',borderColor:'#328b77',opacity:!online||busy||brief.trim().length<30?0.55:1}}>{busy?'Working…':'Generate proposal'}</button>
       </div>
     </div>}
