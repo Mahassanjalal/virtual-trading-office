@@ -2,6 +2,6 @@
   "name":"virtual-trading-office","private":true,"version":"0.1.0",
   "description":"Private AI-assisted trading workstation with a 3D office and safety-first paper trading.",
   "packageManager":"pnpm@9.15.5",
-  "scripts":{"dev":"pnpm --filter @vto/web dev","dev:api":"pnpm --filter @vto/api dev","build":"pnpm -r build","typecheck":"pnpm -r typecheck","lint":"pnpm -r lint","test":"pnpm -r test","format":"prettier --write .","format:check":"prettier --check ."},
-  "devDependencies":{"prettier":"^3.4.2","typescript":"^5.7.2","vitest":"^2.1.8"}
+  "scripts":{"dev":"pnpm --filter @vto/web dev","dev:api":"pnpm --filter @vto/api dev","build":"pnpm -r build","typecheck":"pnpm -r typecheck","lint":"pnpm exec eslint apps packages","test":"pnpm --filter @vto/trading-domain test && pnpm --filter @vto/api test && pnpm --filter @vto/web test","format":"pnpm exec prettier --write .","format:check":"pnpm exec prettier --check ."},
+  "devDependencies":{"prettier":"^3.4.2","typescript":"^5.7.2","vitest":"^2.1.8","eslint":"^9.17.0","typescript-eslint":"^8.19.1","eslint-plugin-react-hooks":"^5.1.0"}
 }
