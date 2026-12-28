@@ -34,7 +34,7 @@
 - [ ] API/E2E tests, concurrency/idempotency tests and observability.
 
 ## Milestone 4 — Backtesting/data
-- [ ] Historical candles, quality checks, replay/backtest.
+- [x] Pure historical candle backtest engine with next-open fills, configurable fees/slippage, long-only sizing, drawdown, win-rate, profit-factor and exposure metrics.\n- [ ] Historical candles ingestion, quality checks, persisted replay/backtest runs and UI.
 - [ ] Out-of-sample/walk-forward evaluation, benchmark, overfit caveats.
 - [ ] Owner chooses asset class and market-data provider.
 - [ ] Provider contract tests, reconnect, gap repair, rate-limit handling.
