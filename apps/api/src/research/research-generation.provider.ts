@@ -67,9 +67,11 @@ export class ResearchGenerationProvider {
         method: 'POST',
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
         signal: AbortSignal.timeout(30_000),
+        redirect: 'error',
         body: JSON.stringify({
           model,
           temperature: 0.2,
+          max_tokens: 1200,
           response_format: { type: 'json_object' },
           messages: [
             { role: 'system', content: systemPrompt },
@@ -93,8 +95,11 @@ export class ResearchGenerationProvider {
       choices?: Array<{ message?: { content?: string | null } }>;
       usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
-    try { payload = await response.json() as typeof payload; }
-    catch { throw new ResearchProviderError('INVALID_PROVIDER_RESPONSE', 'Research provider returned invalid JSON.'); }
+    try {
+      const responseText = await response.text();
+      if (responseText.length > 100_000) throw new Error('response too large');
+      payload = JSON.parse(responseText) as typeof payload;
+    } catch { throw new ResearchProviderError('INVALID_PROVIDER_RESPONSE', 'Research provider returned invalid or oversized JSON.'); }
     const content = payload.choices?.[0]?.message?.content;
     if (typeof content !== 'string') throw new ResearchProviderError('EMPTY_MODEL_OUTPUT', 'Research model returned no proposal content.');
 
@@ -144,7 +149,7 @@ function validateScalarRecord(value: unknown): Record<string, number | string | 
   }
   const output: Record<string, number | string | boolean> = {};
   for (const [key, item] of Object.entries(value)) {
-    if (!/^[a-zA-Z0-9_.-]{1,64}$/.test(key)
+    if (!/^[a-zA-Z0-9_.-]{1,64}$/.test(key) || ['__proto__','constructor','prototype'].includes(key)
       || !(typeof item === 'string' || typeof item === 'boolean' || (typeof item === 'number' && Number.isFinite(item)))) {
       throw new ResearchProviderError('INVALID_MODEL_SCHEMA', 'Research model parameters contain unsupported values.');
     }
