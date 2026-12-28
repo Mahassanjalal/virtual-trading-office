@@ -104,6 +104,7 @@ export class OfficeService implements OnModuleInit {
     if (agentId) return this.positions.get(`${agentId}::${symbol}`) ?? 0;
     return [...this.positions.entries()].filter(([key]) => key.endsWith(`::${symbol}`)).reduce((sum, [, qty]) => sum + qty, 0);
   }
+  heldManualQuantity(symbol: string): number { return this.positions.get(`manual::${symbol}`) ?? 0; }
   averageEntryPriceFor(symbol: string, agentId?: string): number { return this.averageEntry.get(`${agentId ?? 'manual'}::${symbol}`) ?? 0; }
   private applyFillToMemory(symbol: string, agentId: string | undefined, side: 'BUY' | 'SELL', quantity: number, price: number, fee: number): void {
     const key = `${agentId ?? 'manual'}::${symbol}`; const current = this.positions.get(key) ?? 0;
