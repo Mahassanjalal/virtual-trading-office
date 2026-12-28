@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
-import { ApiResearchProposal, vtoApi } from './api';
+import { vtoApi, type ApiResearchProposal } from './api';
 
 interface ResearchPanelProps {
   online: boolean;
