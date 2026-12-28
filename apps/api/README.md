@@ -1,6 +1,6 @@
 # Virtual Trading Office API
 
-NestJS API. All order execution is paper-only. Binance public ticker data is polled every five seconds by default. Historical Binance OHLC is fetched on demand and stored in the existing persistence layer. Optional PostgreSQL currently persists JSONB snapshots for single-instance development; normalized tables are not yet used by trading services.
+NestJS API. All order execution is paper-only. Binance public ticker data is polled every five seconds by default. Historical Binance OHLC is fetched on demand and stored in the persistence layer.
 
 ## Run locally
 ```bash
@@ -10,6 +10,14 @@ pnpm dev:api
 pnpm dev
 ```
 API: http://localhost:3000/api/v1 · Web: http://localhost:5173
+
+## Persistence
+- Set `DATABASE_URL` to enable PostgreSQL and automatic ordered migrations in `apps/api/migrations`.
+- Migrations 0001–0005 create the snapshot store, normalized trading tables, default `default-paper` account and balance, and one-time backfill of legacy JSONB paper state.
+- When PostgreSQL is enabled, `POST /orders` writes the order, fill record, ledger entries, cash balance and position in one database transaction. The account balance row is locked during the transaction; the account/idempotency unique constraint prevents duplicate order effects.
+- Portfolio balances and positions hydrate from normalized PostgreSQL rows at startup. The in-memory dashboard state is updated only after a database commit succeeds.
+- Without PostgreSQL, the application uses its documented in-memory/JSONB development fallback.
+- Current normalized trading persistence is single-account (`default-paper`). Agent registry, event journal and kill-switch state still use snapshot persistence. Authentication and multi-account ownership are not implemented.
 
 ## API endpoints
 - `GET /health` — mode, kill switch, uptime and storage status.
@@ -35,9 +43,8 @@ API: http://localhost:3000/api/v1 · Web: http://localhost:5173
 
 ## Safety and limitations
 - Paper order execution only. No broker adapter, broker credentials, live order route or live execution flag is enabled.
-- Historical candle ingestion currently runs when the endpoint is requested; scheduled backfill, gap repair and failover are not implemented.
-- Socket.IO is currently single-process. Multi-instance pub/sub and operational monitoring remain outstanding.
-- Paper fills remain immediate and simplified; partial fills and order-book simulation are not yet implemented.
-- PostgreSQL JSONB snapshot persistence remains single-instance only. Normalized migrations are not wired into service repositories, and atomic transaction-backed order/ledger/position writes remain outstanding.
+- Current paper fills are immediate all-or-nothing simulations; partial fills, pending order management, book depth and queue position are not implemented.
+- Historical candle ingestion runs on request; scheduled backfill, gap repair and failover are not implemented.
+- Socket.IO is single-process. Multi-instance pub/sub and operational monitoring remain outstanding.
 - Authentication, account ownership and RBAC are not implemented. Keep the API local/private and never expose it publicly or connect real accounts.
 - Walk-forward backtesting, benchmark comparisons, AI research proposals and broker sandbox integration remain future milestones.
