@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { runWalkForward, type BacktestCandle } from './walk-forward';
+import { runWalkForward } from './walk-forward';
+import type { BacktestCandle } from './backtest';
 
 function candles(count: number): BacktestCandle[] {
   return Array.from({ length: count }, (_, index) => {
