@@ -30,6 +30,31 @@ export class OfficeService implements OnModuleInit {
       ledger.positions.forEach(([key, value]) => this.positions.set(key, value));
       ledger.averageEntry.forEach(([key, value]) => this.averageEntry.set(key, value));
     } else await this.persistLedger();
+    if (this.persistence.isEnabled()) {
+      const normalized = await this.persistence.transaction(async client => {
+        const balance = await client.query<{cash_usd:string;fees_usd:string;realized_pnl_usd:string;orders_today:number}>(
+          'SELECT cash_usd::text, fees_usd::text, realized_pnl_usd::text, orders_today FROM vto_account_balances WHERE account_id=$1',
+          ['default-paper'],
+        );
+        const positions = await client.query<{owner_key:string;symbol:string;quantity:string;average_entry_price:string}>(
+          'SELECT owner_key, symbol, quantity::text, average_entry_price::text FROM vto_positions WHERE account_id=$1',
+          ['default-paper'],
+        );
+        return { balance: balance.rows[0], positions: positions.rows };
+      });
+      if (normalized.balance) {
+        this.cash = Number(normalized.balance.cash_usd);
+        this.fees = Number(normalized.balance.fees_usd);
+        this.realizedPnl = Number(normalized.balance.realized_pnl_usd);
+        this.ordersToday = normalized.balance.orders_today;
+        this.positions.clear(); this.averageEntry.clear();
+        for (const row of normalized.positions) {
+          const key = row.owner_key + '::' + row.symbol;
+          this.positions.set(key, Number(row.quantity));
+          this.averageEntry.set(key, Number(row.average_entry_price));
+        }
+      }
+    }
     const savedEvents = await this.persistence.load<OfficeEvent[]>('office.events');
     if (savedEvents) this.events.push(...savedEvents.slice(0, 250));
   }
@@ -80,7 +105,7 @@ export class OfficeService implements OnModuleInit {
     return [...this.positions.entries()].filter(([key]) => key.endsWith(`::${symbol}`)).reduce((sum, [, qty]) => sum + qty, 0);
   }
   averageEntryPriceFor(symbol: string, agentId?: string): number { return this.averageEntry.get(`${agentId ?? 'manual'}::${symbol}`) ?? 0; }
-  recordFill(symbol: string, agentId: string | undefined, side: 'BUY' | 'SELL', quantity: number, price: number, fee: number): void {
+  private applyFillToMemory(symbol: string, agentId: string | undefined, side: 'BUY' | 'SELL', quantity: number, price: number, fee: number): void {
     const key = `${agentId ?? 'manual'}::${symbol}`; const current = this.positions.get(key) ?? 0;
     if (side === 'BUY') {
       const nextQty = current + quantity; const oldCost = current * (this.averageEntry.get(key) ?? price);
@@ -92,7 +117,13 @@ export class OfficeService implements OnModuleInit {
       this.cash += quantity * price - fee;
     }
     this.fees += fee; this.ordersToday += 1;
+  }
+  recordFill(symbol: string, agentId: string | undefined, side: 'BUY' | 'SELL', quantity: number, price: number, fee: number): void {
+    this.applyFillToMemory(symbol, agentId, side, quantity, price, fee);
     void this.persistLedger().catch(error => console.error('VTO ledger persistence failed', error));
+  }
+  recordCommittedFill(symbol: string, agentId: string | undefined, side: 'BUY' | 'SELL', quantity: number, price: number, fee: number): void {
+    this.applyFillToMemory(symbol, agentId, side, quantity, price, fee);
   }
   getUptimeSeconds(): number { return Math.floor((Date.now() - this.startedAt) / 1000); }
 }
