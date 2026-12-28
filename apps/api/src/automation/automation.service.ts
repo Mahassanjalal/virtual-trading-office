@@ -6,74 +6,171 @@ import { MarketDataService } from '../market/market-data.service';
 import { OfficeService } from '../office/office.service';
 import { OrdersService } from '../orders/orders.service';
 import { PersistenceService } from '../persistence/persistence.service';
-const CYCLE_INTERVAL_MS=10000, TRADE_COOLDOWN_MS=120000, MAX_TARGET_NOTIONAL_USD=300;
+
+const CYCLE_INTERVAL_MS = 10000;
+const TRADE_COOLDOWN_MS = 120000;
+const MAX_TARGET_NOTIONAL_USD = 300;
+
+interface AccountRunnerState {
+  accountId: string;
+  timer?: ReturnType<typeof setInterval>;
+  running: boolean;
+  cycleInProgress: boolean;
+  cycles: number;
+  signals: number;
+  ordersSubmitted: number;
+  lastCycleAt?: string;
+  lastError?: string;
+  lastTradeAt: Map<string, number>;
+  releaseRunnerLock?: () => Promise<void>;
+}
+
 @Injectable()
 export class AutomationService implements OnModuleDestroy {
-  private timer?:ReturnType<typeof setInterval>; private running=false; private cycleInProgress=false;
-  private activeAccountId='default-paper';
-  private cycles=0; private signals=0; private ordersSubmitted=0; private lastCycleAt?:string; private lastError?:string;
-  private readonly lastTradeAt=new Map<string,number>();
-  private releaseRunnerLock?: () => Promise<void>;
-  constructor(private readonly agents:AgentsService,private readonly market:MarketDataService,private readonly orders:OrdersService,private readonly office:OfficeService,private readonly persistence:PersistenceService){}
-  onModuleDestroy():void{this.stop(this.activeAccountId);}
-  operationalMetrics() {
+  private readonly runners = new Map<string, AccountRunnerState>();
+
+  constructor(
+    private readonly agents: AgentsService,
+    private readonly market: MarketDataService,
+    private readonly orders: OrdersService,
+    private readonly office: OfficeService,
+    private readonly persistence: PersistenceService,
+  ) {}
+
+  onModuleDestroy(): void {
+    for (const accountId of this.runners.keys()) this.stop(accountId);
+  }
+
+  status(accountId = 'default-paper'): AutomationStatus {
+    const runner = this.runners.get(accountId);
     return {
-      running:this.running,accountId:this.activeAccountId,cycles:this.cycles,
-      signals:this.signals,ordersSubmitted:this.ordersSubmitted,
-      lastCycleAt:this.lastCycleAt,lastError:this.lastError,
+      running: runner?.running ?? false,
+      mode: 'PAPER',
+      marketSource: this.market.getSnapshot().source,
+      intervalMs: CYCLE_INTERVAL_MS,
+      cycles: runner?.cycles ?? 0,
+      signals: runner?.signals ?? 0,
+      ordersSubmitted: runner?.ordersSubmitted ?? 0,
+      lastCycleAt: runner?.lastCycleAt,
+      lastError: runner?.lastError,
     };
   }
-  status(accountId='default-paper'):AutomationStatus{
-    const belongsToAccount=this.activeAccountId===accountId;
-    const running=belongsToAccount&&this.running;
-    return {running,mode:'PAPER',marketSource:this.market.getSnapshot().source,intervalMs:CYCLE_INTERVAL_MS,
-      cycles:belongsToAccount?this.cycles:0,signals:belongsToAccount?this.signals:0,
-      ordersSubmitted:belongsToAccount?this.ordersSubmitted:0,
-      lastCycleAt:belongsToAccount?this.lastCycleAt:undefined,lastError:belongsToAccount?this.lastError:undefined};
+
+  operationalMetrics() {
+    return [...this.runners.values()].map(runner => ({
+      accountId: runner.accountId,
+      running: runner.running,
+      cycles: runner.cycles,
+      signals: runner.signals,
+      ordersSubmitted: runner.ordersSubmitted,
+      lastCycleAt: runner.lastCycleAt,
+      lastError: runner.lastError,
+    }));
   }
-  async start(accountId='default-paper'):Promise<AutomationStatus>{
-    if(this.running){if(this.activeAccountId!==accountId)throw new Error('A paper automation runner is already active for another account.');return this.status(accountId);}
-    if(this.office.isKillSwitchActive(accountId))throw new Error('Deactivate the account paper kill switch before starting the strategy runner.');
-    if(!this.market.isFresh())throw new Error('Market data is not fresh. Wait for a healthy market feed before starting paper automation.');
-    if(this.persistence.isEnabled()){
-      const release=await this.persistence.acquireAdvisoryLock(`vto-paper-automation-runner:${accountId}`);
-      if(!release)throw new Error('Paper automation is already running on another API instance.');
-      this.releaseRunnerLock=release;
+
+  async start(accountId = 'default-paper'): Promise<AutomationStatus> {
+    if (this.runners.get(accountId)?.running) return this.status(accountId);
+    if (this.office.isKillSwitchActive(accountId)) {
+      throw new Error('Deactivate the account paper kill switch before starting the strategy runner.');
     }
-    if(this.activeAccountId!==accountId){this.cycles=0;this.signals=0;this.ordersSubmitted=0;this.lastCycleAt=undefined;this.lastTradeAt.clear();}
-    this.activeAccountId=accountId;this.running=true;this.lastError=undefined;
+    if (!this.market.isFresh()) {
+      throw new Error('Market data is not fresh. Wait for a healthy market feed before starting paper automation.');
+    }
+
+    let releaseRunnerLock: (() => Promise<void>) | undefined;
+    if (this.persistence.isEnabled()) {
+      releaseRunnerLock = await this.persistence.acquireAdvisoryLock(`vto-paper-automation-runner:${accountId}`);
+      if (!releaseRunnerLock) throw new Error('Paper automation is already running on another API instance.');
+    }
+
+    const runner: AccountRunnerState = {
+      accountId, running: true, cycleInProgress: false,
+      cycles: 0, signals: 0, ordersSubmitted: 0,
+      lastTradeAt: new Map(), releaseRunnerLock,
+    };
+    this.runners.set(accountId, runner);
     this.office.addEvent('AUTOMATION_STARTED','Automated strategy runner started in PAPER mode. All orders remain simulated.',undefined,accountId);
-    void this.runCycle();this.timer=setInterval(()=>void this.runCycle(),CYCLE_INTERVAL_MS);return this.status(accountId);
+    void this.runCycle(runner);
+    runner.timer = setInterval(() => void this.runCycle(runner), CYCLE_INTERVAL_MS);
+    return this.status(accountId);
   }
-  stop(accountId='default-paper'):AutomationStatus{if(!this.running||this.activeAccountId!==accountId)return this.status(accountId);if(this.timer)clearInterval(this.timer);this.timer=undefined;this.running=false;const release=this.releaseRunnerLock;this.releaseRunnerLock=undefined;if(release)void release().catch(error=>console.error('VTO automation lock release failed',error));return this.status(accountId);}
-  private async runCycle():Promise<void>{
-    if(!this.running||this.cycleInProgress)return;this.cycleInProgress=true;
-    try{await this.executeCycle();}
-    catch(error){this.lastError=error instanceof Error?error.message:String(error);this.office.addEvent('AUTOMATION_ERROR',this.lastError,undefined,this.activeAccountId);}
-    finally{this.cycleInProgress=false;}
+
+  stop(accountId = 'default-paper'): AutomationStatus {
+    const runner = this.runners.get(accountId);
+    if (!runner?.running) return this.status(accountId);
+    if (runner.timer) clearInterval(runner.timer);
+    runner.timer = undefined;
+    runner.running = false;
+    const release = runner.releaseRunnerLock;
+    runner.releaseRunnerLock = undefined;
+    if (release) void release().catch(error => console.error('VTO automation lock release failed', error));
+    return this.status(accountId);
   }
-  private async executeCycle():Promise<void>{
-    if(!this.running)return;
-    await this.office.refreshAccount(this.activeAccountId);
-    if(this.office.isKillSwitchActive(this.activeAccountId)){this.stop(this.activeAccountId);return;}
-    if(!this.market.isFresh()){this.lastError='Market feed became stale; paper automation was stopped.';this.office.addEvent('AUTOMATION_MARKET_STALE',this.lastError,undefined,this.activeAccountId);this.stop(this.activeAccountId);return;}
-    await this.orders.refresh(this.activeAccountId);
-    await this.orders.matchOpenOrders(symbol => this.market.getPrice(symbol),this.activeAccountId);
-    for(const agent of (await this.agents.list(this.activeAccountId)).filter(item=>item.status==='ACTIVE')) await this.evaluateAgent(agent,this.activeAccountId);
-    this.cycles+=1;this.lastCycleAt=new Date().toISOString();this.lastError=undefined;
+
+  private async runCycle(runner: AccountRunnerState): Promise<void> {
+    if (!runner.running || runner.cycleInProgress) return;
+    runner.cycleInProgress = true;
+    try {
+      await this.executeCycle(runner);
+    } catch (error) {
+      runner.lastError = error instanceof Error ? error.message : String(error);
+      this.office.addEvent('AUTOMATION_ERROR',runner.lastError,undefined,runner.accountId);
+    } finally {
+      runner.cycleInProgress = false;
+    }
   }
-  private async evaluateAgent(agent:TradingAgent,accountId:string):Promise<void>{
-    const history=this.market.getHistory(agent.symbol,100).map(tick=>tick.price);const signal=evaluateStrategy(agent.strategy,history);
-    if(signal.action==='HOLD')return;this.signals+=1;
-    const held=this.office.heldQuantity(agent.symbol,agent.id,accountId);
-    if(signal.action==='BUY'&&held>0)return;if(signal.action==='SELL'&&held<=0)return;
-    if(Date.now()-(this.lastTradeAt.get(agent.id)??0)<TRADE_COOLDOWN_MS)return;
-    const price=this.market.getPrice(agent.symbol),snapshot=this.office.getPortfolio(accountId);
-    const notional=Math.min(agent.riskBudgetUsd,MAX_TARGET_NOTIONAL_USD,snapshot.cash*0.03);
-    const quantity=signal.action==='SELL'?held:Math.floor((notional/price)*1_000_000)/1_000_000;
-    if(quantity<=0||quantity*price<10)return;
-    const order=await this.orders.submit({agentId:agent.id,symbol:agent.symbol,side:signal.action,quantity,limitPrice:price,idempotencyKey:`auto-${agent.id}-${signal.action}-${Date.now()}`},accountId);
-    this.lastTradeAt.set(agent.id,Date.now());this.ordersSubmitted+=1;
+
+  private async executeCycle(runner: AccountRunnerState): Promise<void> {
+    if (!runner.running) return;
+    await this.office.refreshAccount(runner.accountId);
+    if (!runner.running) return;
+    if (this.office.isKillSwitchActive(runner.accountId)) {
+      this.stop(runner.accountId);
+      return;
+    }
+    if (!this.market.isFresh()) {
+      runner.lastError = 'Market feed became stale; paper automation was stopped.';
+      this.office.addEvent('AUTOMATION_MARKET_STALE',runner.lastError,undefined,runner.accountId);
+      this.stop(runner.accountId);
+      return;
+    }
+    await this.orders.refresh(runner.accountId);
+    if (!runner.running) return;
+    await this.orders.matchOpenOrders(symbol => this.market.getPrice(symbol),runner.accountId);
+    if (!runner.running) return;
+    const activeAgents = (await this.agents.list(runner.accountId)).filter(agent => agent.status === 'ACTIVE');
+    for (const agent of activeAgents) {
+      if (!runner.running) break;
+      await this.evaluateAgent(runner,agent);
+    }
+    if (!runner.running) return;
+    runner.cycles += 1;
+    runner.lastCycleAt = new Date().toISOString();
+    runner.lastError = undefined;
+  }
+
+  private async evaluateAgent(runner: AccountRunnerState, agent: TradingAgent): Promise<void> {
+    const accountId = runner.accountId;
+    if (!runner.running) return;
+    const history = this.market.getHistory(agent.symbol,100).map(tick => tick.price);
+    const signal = evaluateStrategy(agent.strategy,history);
+    if (signal.action === 'HOLD') return;
+    runner.signals += 1;
+    const held = this.office.heldQuantity(agent.symbol,agent.id,accountId);
+    if (signal.action === 'BUY' && held > 0) return;
+    if (signal.action === 'SELL' && held <= 0) return;
+    if (Date.now() - (runner.lastTradeAt.get(agent.id) ?? 0) < TRADE_COOLDOWN_MS) return;
+    const price = this.market.getPrice(agent.symbol);
+    const snapshot = this.office.getPortfolio(accountId);
+    const notional = Math.min(agent.riskBudgetUsd,MAX_TARGET_NOTIONAL_USD,snapshot.cash * 0.03);
+    const quantity = signal.action === 'SELL' ? held : Math.floor((notional / price) * 1_000_000) / 1_000_000;
+    if (quantity <= 0 || quantity * price < 10 || !runner.running) return;
+    const order = await this.orders.submit({
+      agentId:agent.id,symbol:agent.symbol,side:signal.action,quantity,limitPrice:price,
+      idempotencyKey:`auto-${agent.id}-${signal.action}-${Date.now()}`,
+    },accountId);
+    runner.lastTradeAt.set(agent.id,Date.now());
+    runner.ordersSubmitted += 1;
     this.office.addEvent('STRATEGY_SIGNAL',`${signal.action}: ${signal.reason} Paper order status ${order.status}.`,agent.id,accountId);
   }
 }
