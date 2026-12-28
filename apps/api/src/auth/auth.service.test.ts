@@ -138,4 +138,29 @@ describe('AuthService', () => {
       userId: 'owner-1', accountId: 'paper-a', email: 'owner@example.com', role: 'OWNER',
     }, 'owner-1')).rejects.toThrow(/owner membership cannot be removed/i);
   });
+
+  it('adds an existing login identity to the active account with a scoped role', async () => {
+    const calls: Array<{ sql: string; params: unknown[] }> = [];
+    const query = vi.fn(async (sql: string, params: unknown[] = []) => {
+      calls.push({ sql, params });
+      if (sql.includes('SELECT user_id,email,is_active')) {
+        return { rows: [{ user_id: 'member-1', email: 'member@example.com', is_active: true }] };
+      }
+      return { rows: [], rowCount: 1 };
+    });
+    const persistence = {
+      isEnabled: () => true,
+      transaction: async (work: (client: PoolClient) => Promise<unknown>) =>
+        work({ query } as unknown as PoolClient),
+    } as unknown as PersistenceService;
+    const service = new AuthService(persistence);
+    const member = await service.addAccountMember({
+      userId: 'owner-1', accountId: 'paper-a', email: 'owner@example.com', role: 'OWNER',
+    }, 'member@example.com', 'OPERATOR');
+    expect(member).toEqual({
+      userId: 'member-1', accountId: 'paper-a', email: 'member@example.com', role: 'OPERATOR',
+    });
+    const insert = calls.find(call => call.sql.includes('INSERT INTO vto_account_memberships'));
+    expect(insert?.params).toEqual(['paper-a','member-1','OPERATOR']);
+  });
 });
