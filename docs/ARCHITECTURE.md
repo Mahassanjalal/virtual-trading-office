@@ -34,9 +34,9 @@ market-data, agents, strategies, signals, risk, orders, execution, portfolio, ba
 ## Workspace
 ```
 apps/web/                 React + Vite + R3F office
-apps/api/                 NestJS app (next implementation slice)
-packages/contracts/       shared schemas/events (next slice)
-packages/trading-domain/  pure types/risk/strategy interfaces (next slice)
+apps/api/                 NestJS modular API, agent registry, paper order/portfolio endpoints
+packages/contracts/       shared agent/order/risk/portfolio/event/status schemas
+packages/trading-domain/  deterministic paper risk gate and trading constants
 packages/config/           shared config when needed
 docs/                     plans, architecture, safety, roadmap, ADRs
 AGENTS.md CLAUDE.md
