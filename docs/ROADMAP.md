@@ -9,7 +9,8 @@
 - [x] First screenshot-inspired procedural office with eight desks, avatars, labels and camera.
 - [x] Synthetic dashboard, trader profile, activity feed and visible safety warnings.
 - [ ] Polish scene, responsive 2D fallback, accessibility and performance.
-- [ ] Connect 3D office to API agent and portfolio data.
+- [x] Connect 3D office to API agent, portfolio and event data with 5-second refresh.
+- [x] Route the office global stop/resume control to the API paper kill switch when connected.
 
 ## Milestone 2 — Backend API & trading domain (in progress)
 - [x] Shared TypeScript contracts for agents, proposals, orders, risk, portfolio, events and status.
@@ -17,7 +18,8 @@
 - [x] Paper-only order submission, idempotency key handling, simulated fills and fees.
 - [x] Central deterministic risk gate, symbol allowlist, max order notional, daily order cap, daily realized-loss stop, and kill switch.
 - [x] In-memory portfolio ledger, positions, average entry, fee tracking and event journal.
-- [x] DTO validation, CORS dev setup, API test scaffolding.
+- [x] DTO validation, CORS dev setup, API/domain unit test coverage for risk and paper order flow.
+- [x] API docs and GitHub Actions workspace CI workflow.
 - [ ] PostgreSQL/Prisma persistence and migrations (current state resets on API restart).
 - [ ] Authentication/authorization before remote deployment.
 - [ ] WebSocket feed and frontend API integration.
