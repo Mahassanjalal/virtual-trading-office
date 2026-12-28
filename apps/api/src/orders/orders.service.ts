@@ -15,8 +15,10 @@ export class OrdersService {
   submit(proposal: OrderProposal): PaperOrder {
     const prior = this.idempotency.get(proposal.idempotencyKey);
     if (prior) return prior;
+    let agentRiskBudgetUsd = 500;
     if (proposal.agentId) {
       const agent = this.agents.get(proposal.agentId);
+      agentRiskBudgetUsd = agent.riskBudgetUsd;
       if (agent.status !== 'ACTIVE') throw new BadRequestException('Orders can only be submitted by an ACTIVE agent');
       if (agent.symbol !== proposal.symbol) throw new BadRequestException('Order symbol does not match the agent watch symbol');
     }
@@ -30,6 +32,10 @@ export class OrdersService {
       killSwitchActive: this.office.isKillSwitchActive(), liveTradingEnabled: false,
       ordersToday: snapshot.ordersToday, dailyLossUsd,
     });
+    if (notional > agentRiskBudgetUsd) {
+      risk.approved = false;
+      risk.reasons.push('ORDER_NOTIONAL_LIMIT');
+    }
     const cash = snapshot.cash;
     if (proposal.side === 'BUY' && notional + notional * PAPER_FEE_RATE > cash) {
       risk.approved = false;
