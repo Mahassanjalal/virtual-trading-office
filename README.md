@@ -14,11 +14,11 @@ A private, safety-first trading workstation prototype with a 3D virtual office, 
 - Long-only paper orders with allowlists, notional/order/loss checks, idempotency, fees, fixed spread and slippage.
 - When PostgreSQL is configured, normalized transactional writes for paper orders, fills, cash balances, ledger entries and positions. Account balance row locking serializes account writes; database uniqueness enforces account-scoped idempotency.
 - Ordered SQL migrations with legacy JSONB paper-account balance/position/order backfill.
-- Without PostgreSQL, the app uses an in-memory development fallback; with PostgreSQL, agent registry, events and kill-switch state still use JSONB snapshots.
+- Without PostgreSQL, the app uses an in-memory development fallback. With PostgreSQL, agent registry and event journal still use JSONB snapshots; the global kill switch is also stored in the normalized paper-account row.
 
 ## Important limitations
 - PostgreSQL trading writes currently target one seeded account, `default-paper`. Authentication, multi-user account isolation and RBAC are not implemented; do not expose the API publicly.
-- Agent registry, event journal and operator kill-switch state still use the existing snapshot persistence. The normalized trading repository is not yet a complete replacement for all application persistence.
+- Agent registry and event journal still use snapshot persistence. The global kill switch is stored in the normalized account row and mirrored in the snapshot. The normalized trading repository is not yet a complete replacement for all application persistence.
 - Partial fills and pending/partial/cancelled order transitions are not implemented. Current paper orders are immediate all-or-nothing simulated fills.
 - Historical candles are fetched on demand; scheduled backfill, gap repair and provider failover remain outstanding.
 - Socket.IO is single-process; multi-instance pub/sub, operational metrics, tracing and alerting remain outstanding.
