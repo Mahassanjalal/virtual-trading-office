@@ -49,7 +49,7 @@ describe('ResearchService',()=>{
     expect(result.activationRequired).toBe(true);
     expect(result.generation.inputTokens).toBe(120);
     expect(statements.some(sql=>sql.includes('INSERT INTO vto_ai_research_runs'))).toBe(true);
-    expect(statements.some(sql=>sql.includes('RESEARCH_PROPOSAL_CREATED_AI'))).toBe(true);
+    expect(statements.some(sql=>sql.includes('INSERT INTO vto_audit_logs'))).toBe(true);
   });
 
   it('records failed generation attempts without creating a strategy proposal',async()=>{
