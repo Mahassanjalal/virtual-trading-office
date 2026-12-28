@@ -1,4 +1,4 @@
-import { BadGatewayException, BadRequestException, ConflictException, HttpException, Injectable, NotFoundException, TooManyRequestsException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, ConflictException, HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { PersistenceService } from '../persistence/persistence.service';
 import type { AuthenticatedUser } from '../auth/auth.types';
@@ -98,10 +98,10 @@ export class ResearchService {
         [user.accountId],
       );
       if (Number(usage.rows[0]?.daily_count ?? 0) >= dailyLimit) {
-        throw new TooManyRequestsException('Daily AI research generation limit reached for this account.');
+        throw new HttpException('Daily AI research generation limit reached for this account.',HttpStatus.TOO_MANY_REQUESTS);
       }
       if (Number(usage.rows[0]?.in_flight_count ?? 0) >= concurrentLimit) {
-        throw new TooManyRequestsException('Concurrent AI research generation limit reached for this account.');
+        throw new HttpException('Concurrent AI research generation limit reached for this account.',HttpStatus.TOO_MANY_REQUESTS);
       }
       await client.query(
         `INSERT INTO vto_ai_research_runs(run_id,account_id,requested_by,provider,model,prompt_version,status)
