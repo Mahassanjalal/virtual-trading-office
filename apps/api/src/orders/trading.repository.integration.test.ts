@@ -6,12 +6,14 @@ import { TradingRepository } from './trading.repository';
 
 const enabled = Boolean(process.env.DATABASE_URL);
 const accountIds: string[] = [];
-let persistence: PersistenceService;
-let repository: TradingRepository;
+let persistence: PersistenceService | undefined;
+let repository: TradingRepository | undefined;
+function db(): PersistenceService { if (!persistence) throw new Error('PostgreSQL test fixture is not initialized.'); return persistence; }
+function trading(): TradingRepository { if (!repository) throw new Error('Trading repository fixture is not initialized.'); return repository; }
 
 async function createAccount(startingCash = 10000): Promise<string> {
   const accountId = `it-${randomUUID()}`;
-  await persistence.transaction(async client => {
+  await db().transaction(async client => {
     await client.query(`INSERT INTO vto_accounts(account_id,mode,currency) VALUES($1,'PAPER','USD')`, [accountId]);
     await client.query(
       'INSERT INTO vto_account_balances(account_id,starting_cash_usd,cash_usd) VALUES($1,$2,$2)',
@@ -45,7 +47,7 @@ describe.skipIf(!enabled)('PostgreSQL account isolation and concurrency', () => 
 
   afterAll(async () => {
     if (persistence?.isEnabled() && accountIds.length) {
-      await persistence.transaction(async client => {
+      await db().transaction(async client => {
         await client.query('DELETE FROM vto_ledger_entries WHERE account_id=ANY($1::text[])', [accountIds]);
         await client.query('DELETE FROM vto_order_fills WHERE account_id=ANY($1::text[])', [accountIds]);
         await client.query('DELETE FROM vto_events WHERE account_id=ANY($1::text[])', [accountIds]);
@@ -68,17 +70,17 @@ describe.skipIf(!enabled)('PostgreSQL account isolation and concurrency', () => 
     const sharedKey = `same-key-${randomUUID()}`;
 
     const [a, b] = await Promise.all([
-      repository.submitPaperOrder(orderInput(accountA, sharedKey)),
+      trading().submitPaperOrder(orderInput(accountA, sharedKey)),
       repository.submitPaperOrder(orderInput(accountB, sharedKey)),
     ]);
 
     expect(a.committed).toBe(true);
     expect(b.committed).toBe(true);
     expect(a.order.id).not.toBe(b.order.id);
-    expect((await repository.listOrders(20, accountA)).map(order => order.id)).toEqual([a.order.id]);
+    expect((await trading().listOrders(20, accountA)).map(order => order.id)).toEqual([a.order.id]);
     expect((await repository.listOrders(20, accountB)).map(order => order.id)).toEqual([b.order.id]);
 
-    const balances = await persistence.transaction(client => client.query<{account_id:string;cash_usd:string}>(
+    const balances = await db().transaction(client => client.query<{account_id:string;cash_usd:string}>(
       'SELECT account_id,cash_usd::text FROM vto_account_balances WHERE account_id=ANY($1::text[]) ORDER BY account_id',
       [[accountA,accountB]],
     ));
