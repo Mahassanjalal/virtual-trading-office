@@ -104,4 +104,38 @@ describe('AuthService', () => {
       userId: 'operator-1', accountId: 'default-paper', email: 'operator@example.com', role: 'OPERATOR',
     })).rejects.toThrow(/Only an owner/);
   });
+
+  it('revokes a non-owner membership inside the active account', async () => {
+    const statements: string[] = [];
+    const query = vi.fn(async (sql: string) => {
+      statements.push(sql);
+      if (sql.includes('SELECT role FROM vto_account_memberships')) return { rows: [{ role: 'OPERATOR' }] };
+      return { rows: [], rowCount: 1 };
+    });
+    const persistence = {
+      isEnabled: () => true,
+      transaction: async (work: (client: PoolClient) => Promise<unknown>) =>
+        work({ query } as unknown as PoolClient),
+    } as unknown as PersistenceService;
+    const service = new AuthService(persistence);
+    const result = await service.removeAccountMember({
+      userId: 'owner-1', accountId: 'paper-a', email: 'owner@example.com', role: 'OWNER',
+    }, 'member-1');
+    expect(result).toEqual({ removed: true, userId: 'member-1', accountId: 'paper-a' });
+    expect(statements.some(sql => sql.includes('DELETE FROM vto_account_memberships'))).toBe(true);
+    expect(statements.some(sql => sql.includes('AUTH_ACCOUNT_MEMBER_REMOVED'))).toBe(true);
+  });
+
+  it('protects the owner membership from removal', async () => {
+    const query = vi.fn(async () => ({ rows: [{ role: 'OWNER' }] }));
+    const persistence = {
+      isEnabled: () => true,
+      transaction: async (work: (client: PoolClient) => Promise<unknown>) =>
+        work({ query } as unknown as PoolClient),
+    } as unknown as PersistenceService;
+    const service = new AuthService(persistence);
+    await expect(service.removeAccountMember({
+      userId: 'owner-1', accountId: 'paper-a', email: 'owner@example.com', role: 'OWNER',
+    }, 'owner-1')).rejects.toThrow(/owner membership cannot be removed/i);
+  });
 });
