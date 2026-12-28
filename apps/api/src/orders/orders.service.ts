@@ -27,6 +27,14 @@ export class OrdersService implements OnModuleInit {
     this.orders.forEach(order => this.idempotency.set(order.proposal.idempotencyKey, order));
   }
 
+  async refresh(): Promise<void> {
+    if (!this.tradingRepository.isEnabled()) return;
+    const latest = await this.tradingRepository.listOrders(2000);
+    this.orders.splice(0,this.orders.length,...latest);
+    this.idempotency.clear();
+    this.orders.forEach(order => this.idempotency.set(order.proposal.idempotencyKey,order));
+  }
+
   private persist(): Promise<void> {
     return this.persistence.save('orders.history', this.orders.slice(0, 2000));
   }

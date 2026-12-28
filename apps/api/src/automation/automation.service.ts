@@ -28,6 +28,7 @@ export class AutomationService implements OnModuleDestroy {
     try{
       if(this.office.isKillSwitchActive()){this.stop();return;}
       if(!this.market.isFresh()){this.lastError='Market feed became stale; paper automation was stopped.';this.office.addEvent('AUTOMATION_MARKET_STALE',this.lastError);this.stop();return;}
+      await this.orders.refresh();
       await this.orders.matchOpenOrders(symbol => this.market.getPrice(symbol));
       for(const agent of this.agents.list().filter(item=>item.status==='ACTIVE')) await this.evaluateAgent(agent);
       this.cycles+=1;this.lastCycleAt=new Date().toISOString();this.lastError=undefined;

@@ -7,7 +7,7 @@ import { CancelPaperOrderDto, PaperFillDto } from './order-lifecycle.dto';
 @Controller('orders')
 export class OrdersController {
   constructor(private readonly orders: OrdersService) {}
-  @Get() list(): PaperOrder[] { return this.orders.list(); }
+  @Get() async list(): Promise<PaperOrder[]> { await this.orders.refresh(); return this.orders.list(); }
   @Roles('OWNER', 'ADMIN', 'OPERATOR')
   @Post() create(@Body() proposal: CreateOrderDto): Promise<PaperOrder> { return this.orders.submit(proposal); }
   @Roles('OWNER','ADMIN','OPERATOR')
