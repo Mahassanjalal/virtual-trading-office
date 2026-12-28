@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { PersistenceService } from '../persistence/persistence.service';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import type { CreateStrategyProposalDto } from './research.dto';
+import { AgentsService } from '../agents/agents.service';
 
 export interface StrategyProposal {
   proposalId: string; strategyName: string; symbol: string; timeframe: string;
@@ -15,7 +16,7 @@ export interface StrategyProposal {
 
 @Injectable()
 export class ResearchService {
-  constructor(private readonly persistence: PersistenceService) {}
+  constructor(private readonly persistence: PersistenceService, private readonly agents: AgentsService) {}
 
   private ensureDatabase(): void {
     if (!this.persistence.isEnabled()) throw new BadRequestException('Research governance requires PostgreSQL-backed proposal and audit storage.');
@@ -81,11 +82,11 @@ export class ResearchService {
     });
   }
 
-  async deployPaper(user: AuthenticatedUser, proposalId: string): Promise<StrategyProposal> {
+  async deployPaper(user: AuthenticatedUser, proposalId: string) {
     this.ensureDatabase();
-    return this.persistence.transaction(async client => {
+    const deployed = await this.persistence.transaction(async client => {
       const selected = await client.query<any>(
-        'SELECT proposal_id,status,reviewed_by FROM vto_strategy_proposals WHERE account_id=$1 AND proposal_id=$2 FOR UPDATE',
+        'SELECT proposal_id,status,reviewed_by,strategy_name,symbol FROM vto_strategy_proposals WHERE account_id=$1 AND proposal_id=$2 FOR UPDATE',
         [user.accountId,proposalId],
       );
       const proposal = selected.rows[0];
@@ -99,8 +100,10 @@ export class ResearchService {
         [user.accountId,proposalId],
       );
       await audit(client,user,'RESEARCH_PROPOSAL_DEPLOYED_PAPER','STRATEGY_PROPOSAL',proposalId,{mode:'PAPER'});
-      return mapProposal(result.rows[0]);
+      return { proposal: mapProposal(result.rows[0]), strategyName: selected.rows[0].strategy_name, symbol: selected.rows[0].symbol };
     });
+    const paperAgent = this.agents.create({ name: deployed.strategyName.slice(0,80), symbol: deployed.symbol, strategy: deployed.strategyName, riskBudgetUsd: 250 });
+    return { ...deployed.proposal, paperAgent, activationRequired: true };
   }
 }
 
