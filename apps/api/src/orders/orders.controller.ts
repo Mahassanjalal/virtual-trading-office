@@ -6,5 +6,5 @@ import { OrdersService } from './orders.service';
 export class OrdersController {
   constructor(private readonly orders: OrdersService) {}
   @Get() list(): PaperOrder[] { return this.orders.list(); }
-  @Post() create(@Body() proposal: CreateOrderDto): PaperOrder { return this.orders.submit(proposal); }
+  @Post() create(@Body() proposal: CreateOrderDto): Promise<PaperOrder> { return this.orders.submit(proposal); }
 }
