@@ -22,8 +22,14 @@ async function get<T>(path: string): Promise<T> {
   if (!response.ok) throw new Error(`VTO API ${response.status} ${response.statusText}`);
   return response.json() as Promise<T>;
 }
+async function post(path: string): Promise<void> {
+  const response = await fetch(`${API_BASE}${path}`, { method: 'POST' });
+  if (!response.ok) throw new Error(`VTO API ${response.status} ${response.statusText}`);
+}
 export const vtoApi = {
   health: () => get<ApiHealth>('/health'),
+  killSwitch: () => post('/risk/kill-switch'),
+  resume: () => post('/risk/resume'),
   agents: () => get<ApiAgent[]>('/agents'),
   portfolio: () => get<ApiPortfolio>('/portfolio'),
   events: () => get<ApiEvent[]>('/events'),
