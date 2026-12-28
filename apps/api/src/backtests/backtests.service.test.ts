@@ -17,7 +17,7 @@ describe('saved backtest runs', () => {
     } as unknown as PersistenceService;
     const service = new BacktestsService(persistence);
     const first = await service.run({ strategy: 'Trend following', candles, options: { startingCashUsd: 10000 } });
-    expect(first.id).toBeTruthy();
+    expect(first.runId).toBeTruthy();
     expect(first.candleCount).toBe(40);
     expect(service.list()[0].id).toBe(first.id);
     expect(saved).toEqual(service.list());

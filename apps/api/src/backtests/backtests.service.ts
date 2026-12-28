@@ -4,7 +4,7 @@ import { runBacktest, type BacktestCandle, type BacktestOptions } from '@vto/tra
 import { PersistenceService } from '../persistence/persistence.service';
 import type { RunBacktestDto } from './backtest.dto';
 
-export interface SavedBacktestRun {
+export interface BacktestRunResponse extends ReturnType<typeof runBacktest> { runId: string; createdAt: string; }\n\nexport interface SavedBacktestRun {
   id: string;
   strategy: string;
   candleCount: number;
@@ -28,7 +28,7 @@ export class BacktestsService implements OnModuleInit {
     return this.runs.slice(0, 50);
   }
 
-  async run(input: RunBacktestDto): Promise<SavedBacktestRun> {
+  async run(input: RunBacktestDto): Promise<BacktestRunResponse> {
     let result: ReturnType<typeof runBacktest>;
     try {
       result = runBacktest(input.strategy, input.candles as BacktestCandle[], input.options as BacktestOptions | undefined);
@@ -48,6 +48,6 @@ export class BacktestsService implements OnModuleInit {
     const next = [run, ...this.runs].slice(0, 50);
     await this.persistence.save('backtests.history', next);
     this.runs = next;
-    return run;
+    return { ...result, runId: run.id, createdAt: run.createdAt };
   }
 }
