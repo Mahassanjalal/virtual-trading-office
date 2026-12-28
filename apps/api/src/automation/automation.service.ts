@@ -79,8 +79,9 @@ export class AutomationService implements OnModuleDestroy {
 
     let releaseRunnerLock: (() => Promise<void>) | undefined;
     if (this.persistence.isEnabled()) {
-      releaseRunnerLock = await this.persistence.acquireAdvisoryLock(`vto-paper-automation-runner:${accountId}`);
-      if (!releaseRunnerLock) throw new Error('Paper automation is already running on another API instance.');
+      const acquiredLock = await this.persistence.acquireAdvisoryLock(`vto-paper-automation-runner:${accountId}`);
+      if (!acquiredLock) throw new Error('Paper automation is already running on another API instance.');
+      releaseRunnerLock = acquiredLock;
     }
 
     const runner: AccountRunnerState = {
