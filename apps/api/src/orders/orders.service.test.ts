@@ -17,6 +17,10 @@ function setup() {
 const proposal = { agentId: 'agent-01', symbol: 'BTC/USD', side: 'BUY' as const, quantity: 0.001, limitPrice: 50000, idempotencyKey: 'd2bb4db0-53d8-4d18-97a6-6ab4cb22f12e' };
 
 describe('paper order lifecycle', () => {
+  it('requires PostgreSQL for resting GTC paper orders', async () => {
+    const { orders } = setup();
+    await expect(orders.submit({ ...proposal, orderType: 'LIMIT', timeInForce: 'GTC' })).rejects.toThrow(/require PostgreSQL/);
+  });
   it('risk checks then records a simulated fill and fee', async () => {
     const { orders, office } = setup();
     const order = await orders.submit(proposal);
