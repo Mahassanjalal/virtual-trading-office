@@ -1,12 +1,12 @@
 export type AgentStatus = 'ACTIVE' | 'WATCHING' | 'PAUSED' | 'STOPPED';
 export type TradingMode = 'DEMO' | 'PAPER' | 'SHADOW' | 'LIVE';
 export type OrderSide = 'BUY' | 'SELL';
-export type OrderStatus = 'FILLED' | 'REJECTED';
+export type OrderStatus = 'PENDING' | 'PARTIALLY_FILLED' | 'FILLED' | 'CANCELLED' | 'REJECTED';
 export type RiskReason = 'KILL_SWITCH_ACTIVE' | 'LIVE_MODE_DISABLED' | 'UNKNOWN_SYMBOL' | 'INVALID_QUANTITY' | 'INVALID_PRICE' | 'ORDER_NOTIONAL_LIMIT' | 'DAILY_ORDER_LIMIT' | 'DAILY_LOSS_LIMIT';
 export interface TradingAgent { id:string; name:string; symbol:string; strategy:string; status:AgentStatus; riskBudgetUsd:number; createdAt:string; updatedAt:string; }
-export interface OrderProposal { agentId?:string; symbol:string; side:OrderSide; quantity:number; limitPrice:number; idempotencyKey:string; }
+export interface OrderProposal { agentId?:string; symbol:string; side:OrderSide; quantity:number; limitPrice:number; idempotencyKey:string; orderType?:'MARKET'|'LIMIT'; timeInForce?:'IOC'|'GTC'|'FOK'; }
 export interface RiskDecision { approved:boolean; reasons:RiskReason[]; checkedAt:string; }
-export interface PaperOrder { id:string; proposal:OrderProposal; status:OrderStatus; mode:'PAPER'; notionalUsd:number; feesUsd:number; fillPrice:number|null; risk:RiskDecision; createdAt:string; }
+export interface PaperOrder { id:string; proposal:OrderProposal; status:OrderStatus; mode:'PAPER'; notionalUsd:number; feesUsd:number; fillPrice:number|null; filledQuantity?:number; risk:RiskDecision; createdAt:string; }
 export interface PortfolioPosition { agentId?:string; symbol:string; quantity:number; averageEntryPrice:number; markPrice:number; marketValueUsd:number; unrealizedPnlUsd:number; }
 export interface PortfolioSnapshot { mode:'PAPER'; currency:'USD'; startingCash:number; cash:number; equity:number; realizedPnl:number; unrealizedPnl:number; fees:number; openPositions:number; ordersToday:number; dailyLossLimitUsd:number; positions:PortfolioPosition[]; }
 export interface OfficeEvent { id:string; type:string; agentId?:string; message:string; timestamp:string; source:'SYSTEM'|'PAPER_ENGINE'; mode:'PAPER'; }
