@@ -23,7 +23,7 @@ A private, safety-first trading workstation prototype with a 3D virtual office, 
 - Human-governed strategy proposals with independent approval/rejection and paper deployment that creates a PAUSED agent.
 - AI-assisted strategy proposal generation through an allowlisted OpenAI-compatible provider, strict output validation, token/cost metadata, failure audit, account-level daily/concurrency budgets and mandatory independent human approval.
 - Prometheus-format operational metrics and readiness checks.
-- Account-isolation baseline passed CI against PostgreSQL 16; the current AI research-generation additions are awaiting a fresh CI result.
+- Latest PR #3 CI passed build, typecheck, lint and PostgreSQL 16-backed tests, including the AI research provider and governance tests.
 
 ## Important limitations
 - Paper-only. No broker adapter, broker credentials, broker order route or real-money execution. `LIVE_TRADING_ENABLED=false` remains mandatory.
