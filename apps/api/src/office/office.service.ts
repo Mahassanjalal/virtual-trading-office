@@ -104,6 +104,34 @@ export class OfficeService implements OnModuleInit {
     this.events.set('default-paper', this.events.get('default-paper') ?? []);
   }
 
+  async refreshAccount(accountId = 'default-paper'): Promise<void> {
+    if (!this.persistence.isEnabled()) return;
+    const normalized = await this.persistence.transaction(async client => {
+      const balance = await client.query<{
+        starting_cash_usd: string; cash_usd: string; fees_usd: string; realized_pnl_usd: string;
+        orders_today: number; kill_switch_active: boolean;
+      }>(
+        'SELECT starting_cash_usd::text,cash_usd::text,fees_usd::text,realized_pnl_usd::text,orders_today,kill_switch_active FROM vto_account_balances WHERE account_id=$1',
+        [accountId],
+      );
+      const positions = await client.query<{ owner_key: string; symbol: string; quantity: string; average_entry_price: string }>(
+        'SELECT owner_key,symbol,quantity::text,average_entry_price::text FROM vto_positions WHERE account_id=$1',
+        [accountId],
+      );
+      return { balance: balance.rows[0], positions: positions.rows };
+    });
+    if (!normalized.balance) throw new Error('Paper account balance is not initialized.');
+    const state = this.state(accountId);
+    state.startingCash = Number(normalized.balance.starting_cash_usd);
+    state.cash = Number(normalized.balance.cash_usd);
+    state.fees = Number(normalized.balance.fees_usd);
+    state.realizedPnl = Number(normalized.balance.realized_pnl_usd);
+    state.ordersToday = normalized.balance.orders_today;
+    state.killSwitchActive = normalized.balance.kill_switch_active;
+    state.positions = normalized.positions.map(row => [row.owner_key + '::' + row.symbol, Number(row.quantity)]);
+    state.averageEntry = normalized.positions.map(row => [row.owner_key + '::' + row.symbol, Number(row.average_entry_price)]);
+  }
+
   private ledgerSnapshot(accountId: string): OfficeLedgerState {
     const state = this.state(accountId);
     return { ...state, positions: [...state.positions], averageEntry: [...state.averageEntry] };
