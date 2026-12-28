@@ -7,7 +7,7 @@ INSERT INTO vto_agents(agent_id, account_id, name, symbol, strategy, status, ris
 SELECT item->>'id', 'default-paper', item->>'name', item->>'symbol', item->>'strategy',
        COALESCE(item->>'status','PAUSED'), COALESCE((item->>'riskBudgetUsd')::numeric, 250)
 FROM vto_state state_row
-CROSS JOIN LATERAL jsonb_array_elements(state_row.payload) AS item
+CROSS JOIN LATERAL jsonb_array_elements(state_row.payload) AS agent_rows(item)
 WHERE state_row.state_key = 'agents.registry'
 ON CONFLICT(agent_id) DO NOTHING;
 
@@ -33,13 +33,13 @@ SELECT 'default-paper',
        (position_item->>1)::numeric,
        COALESCE((
          SELECT (average_item->>1)::numeric
-         FROM jsonb_array_elements(COALESCE(state_row.payload->'averageEntry','[]'::jsonb)) average_item
+         FROM jsonb_array_elements(COALESCE(state_row.payload->'averageEntry','[]'::jsonb)) AS average_rows(average_item)
          WHERE average_item->>0 = position_item->>0
          LIMIT 1
        ), 0),
        NOW()
 FROM vto_state state_row
-CROSS JOIN LATERAL jsonb_array_elements(COALESCE(state_row.payload->'positions','[]'::jsonb)) position_item
+CROSS JOIN LATERAL jsonb_array_elements(COALESCE(state_row.payload->'positions','[]'::jsonb)) AS position_rows(position_item)
 LEFT JOIN vto_agents position_agent ON position_agent.agent_id = split_part(position_item->>0, '::', 1)
 WHERE state_row.state_key = 'office.ledger'
   AND (position_item->>1)::numeric > 0
@@ -70,7 +70,7 @@ SELECT (order_item->>'id')::uuid,
        NULLIF(order_item->>'fillPrice','')::numeric,
        COALESCE((order_item->>'createdAt')::timestamptz,NOW())
 FROM vto_state state_row
-CROSS JOIN LATERAL jsonb_array_elements(state_row.payload) order_item
+CROSS JOIN LATERAL jsonb_array_elements(state_row.payload) AS order_rows(order_item)
 CROSS JOIN LATERAL (SELECT order_item->'proposal' AS proposal) proposal_row
 LEFT JOIN vto_agents agent_row ON agent_row.agent_id = proposal_row.proposal->>'agentId'
 WHERE state_row.state_key = 'orders.history'
