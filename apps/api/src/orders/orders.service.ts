@@ -71,6 +71,20 @@ export class OrdersService implements OnModuleInit {
       risk.approved = false; risk.reasons.push('ORDER_NOTIONAL_LIMIT');
     }
 
+    if (proposal.timeInForce === 'GTC' || proposal.orderType === 'LIMIT') {
+      if (proposal.orderType !== 'LIMIT' || proposal.timeInForce !== 'GTC') {
+        throw new BadRequestException('Resting paper orders must use orderType=LIMIT and timeInForce=GTC.');
+      }
+      if (!this.tradingRepository.isEnabled()) throw new BadRequestException('Resting paper orders require PostgreSQL persistence.');
+      const result = await this.tradingRepository.submitPendingOrder({ proposal, risk, agent });
+      this.orders.unshift(result);
+      this.idempotency.set(proposal.idempotencyKey, result);
+      this.office.addEvent(result.status === 'PENDING' ? 'PAPER_ORDER_PENDING' : 'ORDER_REJECTED',
+        result.status === 'PENDING' ? `Resting ${proposal.side} limit order queued for paper execution at ${proposal.limitPrice}.` : `Resting paper order rejected: ${result.risk.reasons.join(', ')}`,
+        proposal.agentId);
+      return result;
+    }
+
     if (this.tradingRepository.isEnabled()) {
       const fee = risk.approved ? execution.feeUsd : 0;
       const result = await this.tradingRepository.submitPaperOrder({
@@ -105,4 +119,38 @@ export class OrdersService implements OnModuleInit {
     void this.persist().catch(error => console.error('VTO order persistence failed', error));
     return filled;
   }
+  async applyFill(orderId: string, quantity: number, referencePrice: number): Promise<PaperOrder> {
+    if (!this.tradingRepository.isEnabled()) throw new BadRequestException('Resting paper orders require PostgreSQL.');
+    const order = this.orders.find(item => item.id === orderId) ?? (await this.tradingRepository.listOrders(2000)).find(item => item.id === orderId);
+    if (!order) throw new BadRequestException('Paper order not found.');
+    if (order.status !== 'PENDING' && order.status !== 'PARTIALLY_FILLED') throw new BadRequestException('Only open paper orders can receive fills.');
+    if (order.proposal.side === 'BUY' && referencePrice > order.proposal.limitPrice) throw new BadRequestException('Buy limit cannot fill above its limit price.');
+    if (order.proposal.side === 'SELL' && referencePrice < order.proposal.limitPrice) throw new BadRequestException('Sell limit cannot fill below its limit price.');
+    const execution = simulatePaperExecution({ ...order.proposal, quantity, limitPrice: referencePrice });
+    if (order.proposal.side === 'BUY' && execution.fillPrice > order.proposal.limitPrice) throw new BadRequestException('Simulated slippage would breach the buy limit.');
+    if (order.proposal.side === 'SELL' && execution.fillPrice < order.proposal.limitPrice) throw new BadRequestException('Simulated slippage would breach the sell limit.');
+    let updated: PaperOrder;
+    try {
+      updated = await this.tradingRepository.applyPaperFill(orderId, quantity, execution.fillPrice, execution.feeUsd);
+    } catch (error) {
+      throw new BadRequestException(error instanceof Error ? error.message : 'Paper fill failed.');
+    }
+    const index = this.orders.findIndex(item => item.id === orderId);
+    if (index >= 0) this.orders[index] = updated; else this.orders.unshift(updated);
+    this.office.recordCommittedFill(updated.proposal.symbol, updated.proposal.agentId, updated.proposal.side, quantity, execution.fillPrice, execution.feeUsd);
+    this.office.addEvent('PAPER_PARTIAL_FILL', `${updated.proposal.side} ${quantity} ${updated.proposal.symbol} simulated at ${execution.fillPrice}; order state ${updated.status}.`, updated.proposal.agentId);
+    return updated;
+  }
+
+  async cancel(orderId: string, reason?: string): Promise<PaperOrder> {
+    if (!this.tradingRepository.isEnabled()) throw new BadRequestException('Order cancellation requires PostgreSQL.');
+    let updated: PaperOrder;
+    try { updated = await this.tradingRepository.cancelOpenOrder(orderId, reason); }
+    catch (error) { throw new BadRequestException(error instanceof Error ? error.message : 'Order cancellation failed.'); }
+    const index = this.orders.findIndex(item => item.id === orderId);
+    if (index >= 0) this.orders[index] = updated; else this.orders.unshift(updated);
+    this.office.addEvent('PAPER_ORDER_CANCELLED', `Paper order ${orderId} cancelled.`, updated.proposal.agentId);
+    return updated;
+  }
+
 }
