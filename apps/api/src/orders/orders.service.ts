@@ -46,7 +46,10 @@ export class OrdersService implements OnModuleInit {
       if (agent.status !== 'ACTIVE') throw new BadRequestException('Orders can only be submitted by an ACTIVE agent');
       if (agent.symbol !== proposal.symbol) throw new BadRequestException('Order symbol does not match the agent watch symbol');
     }
-    if (proposal.side === 'SELL' && this.office.heldQuantity(proposal.symbol, proposal.agentId) < proposal.quantity) {
+    const sellableQuantity = proposal.agentId
+      ? this.office.heldQuantity(proposal.symbol, proposal.agentId)
+      : this.office.heldManualQuantity(proposal.symbol);
+    if (proposal.side === 'SELL' && sellableQuantity < proposal.quantity) {
       throw new BadRequestException('Paper account does not hold enough units to sell; short selling is disabled');
     }
 
