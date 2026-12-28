@@ -1,16 +1,21 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, OnModuleInit } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { OrderProposal, PaperOrder } from '@vto/contracts';
 import { calculateOrderNotional, evaluatePaperOrder, PAPER_FEE_RATE } from '@vto/trading-domain';
 import { AgentsService } from '../agents/agents.service';
 import { OfficeService } from '../office/office.service';
+import { PersistenceService } from '../persistence/persistence.service';
 
 @Injectable()
-export class OrdersService {
+export class OrdersService implements OnModuleInit {
   private readonly orders: PaperOrder[] = [];
   private readonly idempotency = new Map<string, PaperOrder>();
-  constructor(private readonly agents: AgentsService, private readonly office: OfficeService) {}
-
+  constructor(private readonly agents: AgentsService, private readonly office: OfficeService, private readonly persistence: PersistenceService) {}
+  async onModuleInit(): Promise<void> {
+    const saved = await this.persistence.load<PaperOrder[]>('orders.history');
+    if (saved) { this.orders.push(...saved.slice(0, 2000)); this.orders.forEach(order => this.idempotency.set(order.proposal.idempotencyKey, order)); }
+  }
+  private persist(): Promise<void> { return this.persistence.save('orders.history', this.orders.slice(0, 2000)); }
   list(): PaperOrder[] { return this.orders.slice(0, 100); }
   submit(proposal: OrderProposal): PaperOrder {
     const prior = this.idempotency.get(proposal.idempotencyKey);
@@ -28,35 +33,23 @@ export class OrdersService {
     const notional = calculateOrderNotional(proposal.quantity, proposal.limitPrice);
     const snapshot = this.office.getPortfolio();
     const dailyLossUsd = Math.max(0, snapshot.startingCash - snapshot.equity);
-    const risk = evaluatePaperOrder(proposal, {
-      killSwitchActive: this.office.isKillSwitchActive(), liveTradingEnabled: false,
-      ordersToday: snapshot.ordersToday, dailyLossUsd,
-    });
-    if (notional > agentRiskBudgetUsd) {
-      risk.approved = false;
-      risk.reasons.push('ORDER_NOTIONAL_LIMIT');
-    }
-    const cash = snapshot.cash;
-    if (proposal.side === 'BUY' && notional + notional * PAPER_FEE_RATE > cash) {
-      risk.approved = false;
-      risk.reasons.push('ORDER_NOTIONAL_LIMIT');
-    }
+    const risk = evaluatePaperOrder(proposal, { killSwitchActive: this.office.isKillSwitchActive(), liveTradingEnabled: false, ordersToday: snapshot.ordersToday, dailyLossUsd });
+    if (notional > agentRiskBudgetUsd) { risk.approved = false; risk.reasons.push('ORDER_NOTIONAL_LIMIT'); }
+    if (proposal.side === 'BUY' && notional + notional * PAPER_FEE_RATE > snapshot.cash) { risk.approved = false; risk.reasons.push('ORDER_NOTIONAL_LIMIT'); }
     const createdAt = new Date().toISOString();
     if (!risk.approved) {
-      const rejected: PaperOrder = { id: randomUUID(), proposal, status: 'REJECTED', mode: 'PAPER', notionalUsd: notional,
-        feesUsd: 0, fillPrice: null, risk, createdAt };
-      this.orders.unshift(rejected);
-      this.idempotency.set(proposal.idempotencyKey, rejected);
+      const rejected: PaperOrder = { id: randomUUID(), proposal, status: 'REJECTED', mode: 'PAPER', notionalUsd: notional, feesUsd: 0, fillPrice: null, risk, createdAt };
+      this.orders.unshift(rejected); this.idempotency.set(proposal.idempotencyKey, rejected);
       this.office.addEvent('ORDER_REJECTED', `Paper order rejected: ${risk.reasons.join(', ')}`, proposal.agentId);
+      void this.persist().catch(error => console.error('VTO order persistence failed', error));
       return rejected;
     }
     const fee = Math.round(notional * PAPER_FEE_RATE * 100) / 100;
     this.office.recordFill(proposal.symbol, proposal.agentId, proposal.side, proposal.quantity, proposal.limitPrice, fee);
-    const filled: PaperOrder = { id: randomUUID(), proposal, status: 'FILLED', mode: 'PAPER', notionalUsd: notional,
-      feesUsd: fee, fillPrice: proposal.limitPrice, risk, createdAt };
-    this.orders.unshift(filled);
-    this.idempotency.set(proposal.idempotencyKey, filled);
+    const filled: PaperOrder = { id: randomUUID(), proposal, status: 'FILLED', mode: 'PAPER', notionalUsd: notional, feesUsd: fee, fillPrice: proposal.limitPrice, risk, createdAt };
+    this.orders.unshift(filled); this.idempotency.set(proposal.idempotencyKey, filled);
     this.office.addEvent('PAPER_FILL', `${proposal.side} ${proposal.quantity} ${proposal.symbol} filled in simulation at ${proposal.limitPrice}. Fee ${fee} USD.`, proposal.agentId);
+    void this.persist().catch(error => console.error('VTO order persistence failed', error));
     return filled;
   }
 }

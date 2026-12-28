@@ -1,12 +1,13 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, OnModuleInit } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { AgentStatus, CreateAgentInput, TradingAgent } from '@vto/contracts';
 import { PAPER_SYMBOL_ALLOWLIST } from '@vto/trading-domain';
+import { PersistenceService } from '../persistence/persistence.service';
 
 @Injectable()
-export class AgentsService {
+export class AgentsService implements OnModuleInit {
   private readonly agents = new Map<string, TradingAgent>();
-  constructor() {
+  constructor(private readonly persistence: PersistenceService) {
     const seed: CreateAgentInput[] = [
       { name: 'Atlas', symbol: 'BTC/USD', strategy: 'Trend following' },
       { name: 'Nova', symbol: 'ETH/USD', strategy: 'Momentum' },
@@ -23,6 +24,12 @@ export class AgentsService {
       riskBudgetUsd: input.riskBudgetUsd ?? 500, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
     }));
   }
+  async onModuleInit(): Promise<void> {
+    const saved = await this.persistence.load<TradingAgent[]>('agents.registry');
+    if (saved?.length) { this.agents.clear(); saved.forEach(agent => this.agents.set(agent.id, agent)); }
+    else await this.persist();
+  }
+  private persist(): Promise<void> { return this.persistence.save('agents.registry', this.list()); }
   list(): TradingAgent[] { return [...this.agents.values()]; }
   get(id: string): TradingAgent {
     const agent = this.agents.get(id);
@@ -34,12 +41,14 @@ export class AgentsService {
     const now = new Date().toISOString();
     const agent: TradingAgent = { id: `agent-${randomUUID()}`, ...input, status: 'PAUSED', riskBudgetUsd: input.riskBudgetUsd ?? 250, createdAt: now, updatedAt: now };
     this.agents.set(agent.id, agent);
+    void this.persist().catch(error => console.error('VTO agent persistence failed', error));
     return agent;
   }
   setStatus(id: string, status: AgentStatus): TradingAgent {
     const agent = this.get(id);
     const updated = { ...agent, status, updatedAt: new Date().toISOString() };
     this.agents.set(id, updated);
+    void this.persist().catch(error => console.error('VTO agent persistence failed', error));
     return updated;
   }
 }
