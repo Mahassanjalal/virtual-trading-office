@@ -2,6 +2,7 @@ import { Canvas } from '@react-three/fiber';
 import { ContactShadows, Environment, Html, OrbitControls } from '@react-three/drei';
 import { Activity, Bot, CircleDollarSign, Gauge, Pause, Play, ShieldCheck, VolumeX } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import BacktestPanel from './BacktestPanel';
 import { vtoApi, type ApiAgent, type ApiAutomationStatus, type ApiEvent, type ApiHealth, type ApiMarketSnapshot, type ApiPortfolio } from './api';
 
 type AgentStatus = 'ACTIVE' | 'WATCHING' | 'PAUSED' | 'STOPPED';
@@ -84,6 +85,7 @@ export default function App(){
    <div><span><ShieldCheck size={15}/> Risk guard</span><strong className="safe">{apiOnline&&apiHealth?.killSwitchActive?'KILL SWITCH':'PAPER SAFE'}</strong><small>Live execution disabled</small></div>
   </section>
   <section className="market-automation"><div className="market-strip"><div className="market-strip-title"><strong>Market watch</strong><span>SIMULATED feed · never live prices</span></div>{market?.quotes.map(quote=><div className="quote" key={quote.symbol}><span>{quote.symbol}</span><strong>{quote.price.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}</strong><small className={quote.change24hPct>=0?'positive':'negative'}>{quote.change24hPct>=0?'+':''}{quote.change24hPct.toFixed(2)}%</small></div>)}</div><div className="runner-controls"><div><strong>Strategy automation</strong><span>{automation?.running?'RUNNING · PAPER ORDERS AUTO-SUBMITTED':'STOPPED · Awaiting operator start'} · {automation?.ordersSubmitted??0} orders · {automation?.cycles??0} cycles</span></div><button className={automation?.running?'stop':'resume'} disabled={!apiOnline} onClick={()=>void toggleAutomation()}>{automation?.running?<Pause size={15}/>:<Play size={15}/>} {automation?.running?'Stop bots':'Start paper bots'}</button></div>{actionError&&<p className="action-error">{actionError}</p>}</section>
+  <BacktestPanel />
   <section className="workspace"><div className="scene-panel">
    <div className="scene-heading"><div><strong>AI Trading Floor</strong><span>Click a trader to inspect · Drag to orbit · Scroll to zoom</span></div><div className="scene-actions"><button title="Sound is muted"><VolumeX size={15}/></button><button onClick={()=>void togglePause()} className={paused?'resume':'stop'}>{paused?<Play size={15}/>:<Pause size={15}/>} {paused?'Resume paper':'Global stop'}</button></div></div>
    <div className="scene-canvas"><Canvas shadows camera={{position:[11,10,13],fov:40}} dpr={[1,1.5]}><OfficeScene traders={traders} selected={selected} onSelect={setSelected}/></Canvas><div className="scene-watermark">3D OFFICE · {apiOnline?'API AGENTS':'SIMULATED AGENTS'}</div></div>

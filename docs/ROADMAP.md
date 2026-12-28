@@ -35,6 +35,8 @@
 
 ## Milestone 4 — Backtesting/data
 - [x] Pure historical candle backtest engine with next-open fills, configurable fees/slippage, long-only sizing, drawdown, win-rate, profit-factor and exposure metrics.\n- [ ] Historical candles ingestion, quality checks, persisted replay/backtest runs and UI.
+- [x] Validated paper-only backtest API accepting caller-supplied OHLC candles.
+- [x] Web backtest panel with editable sample candles and core performance metrics.
 - [ ] Out-of-sample/walk-forward evaluation, benchmark, overfit caveats.
 - [ ] Owner chooses asset class and market-data provider.
 - [ ] Provider contract tests, reconnect, gap repair, rate-limit handling.
@@ -51,4 +53,4 @@
 - [ ] Low hard limits, allowlists, alerts, emergency stop and audit.
 
 ## Current status
-Foundation, docs, 3D UI, shared contracts, NestJS API, synthetic market data, deterministic strategy runner, optional PostgreSQL snapshots, paper ledger, risk checks, and agent/order/automation endpoints are implemented on the feature branch. Real market data, normalized/transaction-safe database persistence, authentication, AI strategy research, backtesting, broker/exchange execution, and live trading remain unimplemented. This is an automated synthetic-paper prototype, not yet a production-ready platform; simulated performance is not evidence of profitability.
+Foundation, docs, 3D UI, shared contracts, NestJS API, synthetic market data, deterministic strategy runner, optional PostgreSQL snapshots, paper ledger, risk checks, agent/order/automation endpoints, a pure historical backtest engine, and a caller-supplied-candle backtest API/UI are implemented on the feature branch. Real market data, normalized/transaction-safe database persistence, authentication, persisted backtest runs, AI strategy research, broker/exchange execution, and live trading remain unimplemented. This is an automated synthetic-paper prototype, not yet a production-ready platform; simulated performance is not evidence of profitability.
