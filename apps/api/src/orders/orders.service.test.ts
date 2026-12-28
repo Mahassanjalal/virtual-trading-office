@@ -46,7 +46,7 @@ describe('paper order lifecycle', () => {
   });
   it('rejects an order when the global kill switch is active', async () => {
     const { orders, office } = setup();
-    office.activateKillSwitch();
+    await office.activateKillSwitch();
     const order = await orders.submit({ ...proposal, idempotencyKey: 'd2bb4db0-53d8-4d18-97a6-6ab4cb22f122' });
     expect(order.status).toBe('REJECTED');
     expect(order.risk.reasons).toContain('KILL_SWITCH_ACTIVE');
