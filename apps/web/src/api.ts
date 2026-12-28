@@ -5,20 +5,22 @@ export interface ApiPortfolio{mode:'PAPER';currency:'USD';startingCash:number;ca
 export interface ApiEvent{id:string;type:string;agentId?:string;message:string;timestamp:string;source:'SYSTEM'|'PAPER_ENGINE';mode:'PAPER';}
 export type ApiMarketSource='BINANCE'|'SIMULATED';
 export interface ApiMarketTick{symbol:string;price:number;timestamp:string;}
+export interface ApiMarketCandle{symbol:string;timeframe:string;timestamp:string;open:number;high:number;low:number;close:number;volume:number;}
 export interface ApiMarketQuote{symbol:string;price:number;change24hPct:number;source:ApiMarketSource;updatedAt:string;tickCount:number;}
 export interface ApiMarketSnapshot{source:ApiMarketSource;status:'CONNECTING'|'RUNNING'|'STALE';tickIntervalMs:number;quotes:ApiMarketQuote[];lastUpdatedAt:string;lastError?:string;}
 export interface ApiAutomationStatus{running:boolean;mode:'PAPER';marketSource:ApiMarketSource;intervalMs:number;cycles:number;signals:number;ordersSubmitted:number;lastCycleAt?:string;lastError?:string;}
 export interface ApiHealth{status:'ok'|'degraded';mode:'PAPER';liveTradingEnabled:false;killSwitchActive:boolean;uptimeSeconds:number;storage:'IN_MEMORY'|'POSTGRES';}
-async function get<T>(path:string):Promise<T>{const r=await fetch(`${API_BASE}${path}`,{headers:{Accept:'application/json'}});if(!r.ok)throw new Error(`VTO API ${r.status} ${r.statusText}`);return r.json() as Promise<T>;}
-async function post<T>(path:string):Promise<T>{const r=await fetch(`${API_BASE}${path}`,{method:'POST'});if(!r.ok)throw new Error(`VTO API ${r.status} ${r.statusText}`);return r.json() as Promise<T>;}
-async function postJson<T>(path:string,body:unknown):Promise<T>{const r=await fetch(`${API_BASE}${path}`,{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(body)});if(!r.ok){const d=await r.json().catch(()=>null) as {message?:string|string[]}|null;throw new Error(Array.isArray(d?.message)?d.message.join('; '):d?.message??`VTO API ${r.status} ${r.statusText}`);}return r.json() as Promise<T>;}
-async function patch<T>(path:string,body:unknown):Promise<T>{const r=await fetch(`${API_BASE}${path}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});if(!r.ok)throw new Error(`VTO API ${r.status} ${r.statusText}`);return r.json() as Promise<T>;}
+async function get<T>(path:string):Promise<T>{const r=await fetch(API_BASE+path,{headers:{Accept:'application/json'}});if(!r.ok)throw new Error('VTO API '+r.status+' '+r.statusText);return r.json() as Promise<T>;}
+async function post<T>(path:string):Promise<T>{const r=await fetch(API_BASE+path,{method:'POST'});if(!r.ok)throw new Error('VTO API '+r.status+' '+r.statusText);return r.json() as Promise<T>;}
+async function postJson<T>(path:string,body:unknown):Promise<T>{const r=await fetch(API_BASE+path,{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(body)});if(!r.ok){const d=await r.json().catch(()=>null) as {message?:string|string[]}|null;throw new Error(Array.isArray(d?.message)?d.message.join('; '):d?.message??('VTO API '+r.status+' '+r.statusText));}return r.json() as Promise<T>;}
+async function patch<T>(path:string,body:unknown):Promise<T>{const r=await fetch(API_BASE+path,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});if(!r.ok)throw new Error('VTO API '+r.status+' '+r.statusText);return r.json() as Promise<T>;}
 export interface BacktestResult{runId:string;createdAt:string;strategy:string;candles:number;trades:{side:'BUY'|'SELL';timestamp:string;price:number;quantity:number;feeUsd:number;pnlUsd:number}[];startingCashUsd:number;endingEquityUsd:number;totalReturnPct:number;maxDrawdownPct:number;winRatePct:number;profitFactor:number|null;feesUsd:number;exposurePct:number;assumptions:string[];}
 export const vtoApi={
  health:()=>get<ApiHealth>('/health'),killSwitch:()=>post<{active:true;message:string}>('/risk/kill-switch'),resume:()=>post<{active:false;message:string}>('/risk/resume'),
  agents:()=>get<ApiAgent[]>('/agents'),portfolio:()=>get<ApiPortfolio>('/portfolio'),events:()=>get<ApiEvent[]>('/events'),market:()=>get<ApiMarketSnapshot>('/market'),
- marketHistory:(symbol:string,limit=120)=>get<ApiMarketTick[]>(`/market/${symbol.replace('/','-')}/history?limit=${limit}`),
+ marketHistory:(symbol:string,limit=120)=>get<ApiMarketTick[]>('/market/'+symbol.replace('/','-')+'/history?limit='+limit),
+ marketCandles:(symbol:string,timeframe:string,limit=500)=>get<{symbol:string;timeframe:string;candles:ApiMarketCandle[];updatedAt:string}>('/market/candles/provider?symbol='+encodeURIComponent(symbol)+'&timeframe='+encodeURIComponent(timeframe)+'&limit='+limit),
  automation:()=>get<ApiAutomationStatus>('/automation/status'),startAutomation:()=>post<ApiAutomationStatus>('/automation/start'),stopAutomation:()=>post<ApiAutomationStatus>('/automation/stop'),
  runBacktest:(input:{strategy:string;candles:{timestamp:string;open:number;high:number;low:number;close:number;volume?:number}[];options?:{startingCashUsd?:number;feeRate?:number;slippageBps?:number;positionFraction?:number;warmupCandles?:number}})=>postJson<BacktestResult>('/backtests',input),
- setAgentStatus:(id:string,status:ApiAgent['status'])=>patch<ApiAgent>(`/agents/${id}/status`,{status}),
+ setAgentStatus:(id:string,status:ApiAgent['status'])=>patch<ApiAgent>('/agents/'+id+'/status',{status}),
 };
