@@ -64,6 +64,7 @@ AI generation is optional. It is disabled unless a provider key is configured.
 - `VTO_RESEARCH_MODEL` — defaults to `gpt-4.1-mini`.
 - `VTO_RESEARCH_ALLOWED_MODELS` — comma-separated model allowlist; defaults to `gpt-4.1-mini`.
 - `VTO_RESEARCH_INPUT_USD_PER_1M` and `VTO_RESEARCH_OUTPUT_USD_PER_1M` — configure both to record estimated USD cost. If either is absent or usage is omitted by the provider, cost remains unknown (`null`).
+- `VTO_RESEARCH_MAX_RUNS_PER_ACCOUNT_PER_DAY` and `VTO_RESEARCH_MAX_CONCURRENT_RUNS_PER_ACCOUNT` — configurable account-scoped generation quotas (defaults: 20 per day and 2 in flight). Reservation is serialized with a PostgreSQL advisory transaction lock.
 
 The provider call has a 30-second timeout, rejects redirects, caps response size and output tokens, and exposes no tools or broker credentials. Model output is schema-validated; evidence references must point to the request's supplied URL indices. Raw research briefs are not persisted. Usage, provider/model, prompt version, estimated cost and success/failure codes are stored in `vto_ai_research_runs`. AI-generated proposals always start as `PROPOSED`; no generation path can approve, deploy, activate or submit an order. Evidence URLs are references supplied by the user and are not independently verified.
 
