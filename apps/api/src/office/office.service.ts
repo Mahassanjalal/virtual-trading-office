@@ -70,7 +70,7 @@ export class OfficeService implements OnModuleInit {
     if (this.persistence.isEnabled()) {
       await this.persistence.transaction(async client => {
         await client.query('UPDATE vto_account_balances SET kill_switch_active=TRUE, version=version+1, updated_at=NOW() WHERE account_id=$1', ['default-paper']);
-        await client.query(\`UPDATE vto_orders SET status='CANCELLED',cancelled_at=NOW(),cancellation_reason='Global paper kill switch activated',updated_at=NOW() WHERE account_id=$1 AND status IN ('PENDING','PARTIALLY_FILLED')\`, ['default-paper']);
+        await client.query(`UPDATE vto_orders SET status='CANCELLED',cancelled_at=NOW(),cancellation_reason='Global paper kill switch activated',updated_at=NOW() WHERE account_id=$1 AND status IN ('PENDING','PARTIALLY_FILLED')`, ['default-paper']);
       });
     }
     this.killSwitchActive = true;
