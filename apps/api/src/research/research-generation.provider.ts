@@ -25,6 +25,8 @@ export interface ResearchGenerationResult {
   estimatedCostUsd: number | null;
 }
 
+const SUPPORTED_PAPER_STRATEGIES = ['Trend following','Momentum','Mean reversion','Breakout','Volatility filter','Paper scalper','RSI signals','Trend confirmation'] as const;
+
 export class ResearchProviderError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
 }
@@ -57,6 +59,8 @@ export class ResearchGenerationProvider {
       'Use only the supplied evidence URL indices. Never invent URLs, facts, performance results, or citations.',
       'If evidence is insufficient, state the uncertainty and propose conservative testable hypotheses.',
       'Return one JSON object with exactly these fields: strategyName, thesis, parameters, riskAssessment, evidenceIndices.',
+      `strategyName must be exactly one of these engine-supported strategies: ${SUPPORTED_PAPER_STRATEGIES.join(', ')}. Do not invent a new execution strategy name.`,
+      'Parameters and riskAssessment are research metadata; the paper engine uses its existing built-in strategy rules and does not dynamically interpret arbitrary model parameters.',
       'parameters and riskAssessment must be flat objects containing only finite numbers, strings, or booleans.',
       'Do not claim the strategy is profitable or validated. It will require independent human review and backtesting.',
     ].join(' ');
@@ -126,8 +130,7 @@ function validateDraft(value: unknown, evidenceCount: number): GeneratedStrategy
   if (!isRecord(value)) throw new ResearchProviderError('INVALID_MODEL_SCHEMA', 'Research model output must be a JSON object.');
   const strategyName = value.strategyName;
   const thesis = value.thesis;
-  if (typeof strategyName !== 'string' || strategyName.length < 2 || strategyName.length > 80
-    || !/^[a-zA-Z0-9 _.-]+$/.test(strategyName)) {
+  if (typeof strategyName !== 'string' || !(SUPPORTED_PAPER_STRATEGIES as readonly string[]).includes(strategyName)) {
     throw new ResearchProviderError('INVALID_MODEL_SCHEMA', 'Research model returned an invalid strategy name.');
   }
   if (typeof thesis !== 'string' || thesis.length < 30 || thesis.length > 5000) {
