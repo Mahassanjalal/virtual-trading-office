@@ -43,7 +43,10 @@ The MVP is complete only when the following critical journeys pass end-to-end on
 ## Critical completion sequence
 
 - [x] Prevent authenticated dashboard from presenting seeded demo balances, agents, events or local kill-switch state when API is disconnected; expired/revoked session returns to login.
-- [x] Add bounded, typed strategy parameters to agent creation, persistence and shared automation/backtest evaluator (initial config version persisted).\n- [x] Add API config-edit/version history and audit each config revision.\n- [x] Add config-edit/version-history UI backed by account-scoped immutable revisions.\n- [ ] Independently approve AI-proposed config before activation.
+- [x] Add bounded, typed strategy parameters to agent creation, persistence and shared automation/backtest evaluator (initial config version persisted).
+- [x] Add API config-edit/version history and audit each config revision.
+- [x] Add config-edit/version-history UI backed by account-scoped immutable revisions.
+- [ ] Independently approve AI-proposed config before activation.
 - [ ] Expand risk checks to all required exposure and drawdown dimensions; persist/reconcile breaker state.
 - [ ] Add order lifecycle and automation race/failure-injection tests; make stop/kill-switch linearizable against new submissions/fills.
 - [ ] Add an independent reconciliation command/test suite comparing order fills, ledger, balances and positions; fail readiness on unreconciled invariant violations.
