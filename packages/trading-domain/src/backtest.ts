@@ -23,6 +23,7 @@ function validateCandles(candles: BacktestCandle[]): void {
 }
 export function runBacktest(strategy: string, candles: BacktestCandle[], options: BacktestOptions = {}): BacktestResult {
   validateCandles(candles);
+  const strategyParameters=validateStrategyParameters(strategy,options.strategyParameters);
   const startingCash = options.startingCashUsd ?? 10_000;
   const feeRate = options.feeRate ?? 0.001;
   const slippage = (options.slippageBps ?? 5) / 10_000;
