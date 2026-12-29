@@ -91,4 +91,44 @@ describe('ResearchService',()=>{
     )).rejects.toThrow(/Daily AI research generation limit/);
     expect(statements.some(sql=>sql.includes('INSERT INTO vto_ai_research_runs'))).toBe(false);
   });
+
+  it('creates the paused paper agent and marks proposal deployed in one transaction',async()=>{
+    const statements:string[]=[];
+    const proposalRow={
+      proposal_id:'proposal-2',strategy_name:'Reviewed trend',symbol:'BTC/USD',timeframe:'1h',
+      parameters:{lookback:20},thesis:'A reviewed strategy proposal with a cautious testable thesis.',
+      evidence:[],risk_assessment:{maxRiskUsd:100},status:'DEPLOYED',created_by:'creator',
+      reviewed_by:'reviewer',reviewed_at:new Date(),deployment_mode:'PAPER',
+      created_at:new Date(),updated_at:new Date(),
+    };
+    const query=async(sql:string)=>{
+      statements.push(sql);
+      if(sql.includes('SELECT proposal_id,status,reviewed_by,strategy_name,symbol'))return {rows:[{proposal_id:'proposal-2',status:'APPROVED',reviewed_by:'reviewer',strategy_name:'Reviewed trend',symbol:'BTC/USD'}]};
+      if(sql.includes('INSERT INTO vto_agents'))return {rows:[{agent_id:'agent-123',name:'Reviewed trend',symbol:'BTC/USD',strategy:'Reviewed trend',status:'PAUSED',risk_budget_usd:'250',created_at:new Date(),updated_at:new Date()}]};
+      if(sql.includes("UPDATE vto_strategy_proposals SET status='DEPLOYED'"))return {rows:[proposalRow]};
+      return {rows:[]};
+    };
+    const persistence={isEnabled:()=>true,transaction:async(work:(client:PoolClient)=>Promise<unknown>)=>work({query} as unknown as PoolClient)} as unknown as PersistenceService;
+    const service=new ResearchService(persistence,{} as ResearchGenerationProvider);
+    const result=await service.deployPaper({userId:'reviewer',accountId:'paper-a',email:'reviewer@example.com',role:'ADMIN'},'proposal-2');
+    expect(result.status).toBe('DEPLOYED');
+    expect(result.paperAgent.status).toBe('PAUSED');
+    expect(statements.findIndex(sql=>sql.includes('INSERT INTO vto_agents'))).toBeLessThan(statements.findIndex(sql=>sql.includes("UPDATE vto_strategy_proposals SET status='DEPLOYED'")));
+    expect(statements.some(sql=>sql.includes('INSERT INTO vto_audit_logs'))).toBe(true);
+  });
+
+  it('does not mark a proposal deployed if paused agent insertion fails',async()=>{
+    const statements:string[]=[];
+    const query=async(sql:string)=>{
+      statements.push(sql);
+      if(sql.includes('SELECT proposal_id,status,reviewed_by,strategy_name,symbol'))return {rows:[{proposal_id:'proposal-3',status:'APPROVED',reviewed_by:'reviewer',strategy_name:'Reviewed trend',symbol:'BTC/USD'}]};
+      if(sql.includes('INSERT INTO vto_agents'))throw new Error('agent insert failed');
+      return {rows:[]};
+    };
+    const persistence={isEnabled:()=>true,transaction:async(work:(client:PoolClient)=>Promise<unknown>)=>work({query} as unknown as PoolClient)} as unknown as PersistenceService;
+    const service=new ResearchService(persistence,{} as ResearchGenerationProvider);
+    await expect(service.deployPaper({userId:'reviewer',accountId:'paper-a',email:'reviewer@example.com',role:'ADMIN'},'proposal-3')).rejects.toThrow('agent insert failed');
+    expect(statements.some(sql=>sql.includes("UPDATE vto_strategy_proposals SET status='DEPLOYED'"))).toBe(false);
+    expect(statements.some(sql=>sql.includes('INSERT INTO vto_audit_logs'))).toBe(false);
+  });
 });
