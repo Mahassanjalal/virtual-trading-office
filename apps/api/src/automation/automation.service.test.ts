@@ -33,6 +33,25 @@ describe('AutomationService account metrics',()=>{
     expect(service.operationalMetrics().find(item=>item.accountId==='paper-metrics-a')?.running).toBe(false);
   });
 
+  it('does not acknowledge stop until the in-flight cycle has settled',async()=>{
+    let releaseRefresh!:()=>void;
+    office.refreshAccount.mockImplementationOnce(()=>new Promise<void>(resolve=>{releaseRefresh=resolve;}));
+    service=new AutomationService(
+      agents as unknown as AgentsService,market as unknown as MarketDataService,
+      orders as unknown as OrdersService,office as unknown as OfficeService,
+      persistence as unknown as PersistenceService,
+    );
+    await service.start('paper-stop-race');
+    let stopped=false;
+    const stopPromise=service.stopAndWait('paper-stop-race').then(()=>{stopped=true;});
+    await Promise.resolve();
+    expect(stopped).toBe(false);
+    releaseRefresh();
+    await stopPromise;
+    expect(stopped).toBe(true);
+    expect(service.status('paper-stop-race').running).toBe(false);
+  });
+
   it('runs two paper accounts concurrently with independent status and counters',async()=>{
     service=new AutomationService(
       agents as unknown as AgentsService,market as unknown as MarketDataService,
