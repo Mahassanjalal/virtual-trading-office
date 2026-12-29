@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';\nimport { randomUUID } from 'node:crypto';
 import { PersistenceService } from '../persistence/persistence.service';
 import type { AgentStatus, TradingAgent } from '@vto/contracts';
 
@@ -47,6 +47,31 @@ export class AgentsRepository {
       [accountId,agentId,status],
     ));
     return result.rows[0] ? mapAgent(result.rows[0]) : null;
+  }
+
+  async updateConfig(accountId: string, agentId: string, strategyParameters: Record<string,number>, riskBudgetUsd: number, actorUserId: string): Promise<TradingAgent | null> {
+    return this.persistence.transaction(async client => {
+      const result = await client.query<AgentRow>(
+        `UPDATE vto_agents SET strategy_parameters=$3::jsonb,strategy_config_version=strategy_config_version+1,
+          risk_budget_usd=$4,updated_at=NOW()
+         WHERE account_id=$1 AND agent_id=$2
+         RETURNING agent_id,name,symbol,strategy,status,risk_budget_usd::text,strategy_parameters,strategy_config_version,created_at,updated_at`,
+        [accountId,agentId,JSON.stringify(strategyParameters),riskBudgetUsd],
+      );
+      const row = result.rows[0];
+      if (!row) return null;
+      await client.query(
+        `INSERT INTO vto_agent_strategy_versions(account_id,agent_id,config_version,strategy_parameters,risk_budget_usd,changed_by_user_id)
+         VALUES($1,$2,$3,$4::jsonb,$5,$6)`,
+        [accountId,agentId,row.strategy_config_version,JSON.stringify(strategyParameters),riskBudgetUsd,actorUserId],
+      );
+      await client.query(
+        `INSERT INTO vto_audit_logs(audit_id,account_id,actor_user_id,action,resource_type,resource_id,details)
+         VALUES($1,$2,$3,'AGENT_STRATEGY_CONFIG_UPDATED','AGENT',$4,$5::jsonb)`,
+        [randomUUID(),accountId,actorUserId,agentId,JSON.stringify({configVersion:row.strategy_config_version,strategyParameters,riskBudgetUsd})],
+      );
+      return mapAgent(row);
+    });
   }
 
   async seedDefault(accountId: string, agents: TradingAgent[]): Promise<void> {
