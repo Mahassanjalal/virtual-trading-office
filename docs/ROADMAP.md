@@ -25,10 +25,13 @@
 - [x] PostgreSQL-backed bearer sessions, brute-force throttling, membership role resolution and route-level RBAC.
 - [x] Account-scoped order caches, backtest histories, event reads and normalized order reconciliation.
 - [x] PostgreSQL integration tests for cross-account isolation, idempotency, kill-switch separation and concurrent cash reservations.
-- [ ] Failure-injection coverage for account membership revocation during active concurrent requests.\n- [ ] Agent strategy config edit/version history UI and independent approval of AI-proposed config before it can be applied.
+- [ ] Failure-injection coverage for account membership revocation during active concurrent requests.
+- [ ] Agent strategy config edit/version history UI and independent approval of AI-proposed config before it can be applied.
 
 ## Milestone 4 — Realistic paper execution
-- [x] Long-only immediate paper fills, idempotency, risk limits, fees, spread and slippage.\n- [x] Strategy-specific validated parameters stored on each agent; automation and backtests share the same deterministic evaluator; parameter schema version is persisted.\n- [x] Role-gated config patch increments version and atomically stores immutable config history plus audit event; account-scoped history endpoint and dashboard editor/history view are available.
+- [x] Long-only immediate paper fills, idempotency, risk limits, fees, spread and slippage.
+- [x] Strategy-specific validated parameters stored on each agent; automation and backtests share the same deterministic evaluator; parameter schema version is persisted.
+- [x] Role-gated config patch increments version and atomically stores immutable config history plus audit event; account-scoped history endpoint and dashboard editor/history view are available.
 - [x] Broker-independent internal paper execution adapter; no broker network path or credentials.
 - [x] GTC pending orders, partial/filled/cancelled/rejected states, transactional fill accounting and deterministic partial-liquidity matcher.
 - [x] Database order lifecycle reconciliation across all paper accounts.
@@ -48,8 +51,10 @@
 - [x] Human-authored proposals, independent approval/rejection and append-only audit trail.
 - [x] Allowlisted OpenAI-compatible generation provider with strict schema validation, timeout, response cap and redirect rejection.
 - [x] Evidence-index validation, provider/model allowlists, token usage and configurable estimated-cost audit.
-- [x] AI generation always creates a `PROPOSED` item; independent human approval and explicit paper deployment remain mandatory.\n- [x] Deployment atomically creates a PAUSED agent and marks the approved proposal deployed; unsupported strategy names are rejected.
-- [ ] Evidence retrieval/verification pipeline, prompt red-team/evaluation harness, model quality evaluation and multi-provider failover.\n- [x] Per-account daily and concurrent AI generation budgets with PostgreSQL advisory-lock reservation and token/cost audit.
+- [x] AI generation always creates a `PROPOSED` item; independent human approval and explicit paper deployment remain mandatory.
+- [x] Deployment atomically creates a PAUSED agent and marks the approved proposal deployed; unsupported strategy names are rejected.
+- [ ] Evidence retrieval/verification pipeline, prompt red-team/evaluation harness, model quality evaluation and multi-provider failover.
+- [x] Per-account daily and concurrent AI generation budgets with PostgreSQL advisory-lock reservation and token/cost audit.
 - [ ] Multi-provider failover and research output calibration.
 
 ## Milestone 7 — Operational readiness
