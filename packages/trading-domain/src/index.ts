@@ -6,12 +6,24 @@ export const PAPER_MAX_ORDERS_PER_DAY = 100;
 export const PAPER_STARTING_CASH_USD = 10_000;
 export const PAPER_DAILY_LOSS_LIMIT_USD = 500;
 export const PAPER_FEE_RATE = 0.001;
+export const PAPER_MAX_SYMBOL_EXPOSURE_USD = 2_000;
+export const PAPER_MAX_PORTFOLIO_EXPOSURE_USD = 5_000;
+export const PAPER_MAX_AGENT_EXPOSURE_USD = 500;
+export const PAPER_MAX_DAILY_DRAWDOWN_PCT = 10;
+export const PAPER_MAX_ORDERS_IN_WINDOW = 20;
+export const PAPER_ORDER_RATE_WINDOW_MS = 5 * 60 * 1000;
+export const PAPER_MAX_EXECUTION_ERRORS_IN_WINDOW = 5;
+export const PAPER_EXECUTION_ERROR_WINDOW_MS = 10 * 60 * 1000;
 
 export interface RiskContext {
   killSwitchActive: boolean;
   liveTradingEnabled: false;
   ordersToday: number;
   dailyLossUsd: number;
+  /** Editable per-account policy limits. Defaults apply when omitted. */
+  maxOrderNotionalUsd?: number;
+  maxOrdersPerDay?: number;
+  dailyLossLimitUsd?: number;
   /** Optional limits are supplied by the authoritative account policy snapshot. */
   marketDataFresh?: boolean;
   currentSymbolExposureUsd?: number;
@@ -34,10 +46,54 @@ export function evaluatePaperOrder(proposal: OrderProposal, context: RiskContext
   if (!(PAPER_SYMBOL_ALLOWLIST as readonly string[]).includes(proposal.symbol)) reasons.push('UNKNOWN_SYMBOL');
   if (!Number.isFinite(proposal.quantity) || proposal.quantity <= 0) reasons.push('INVALID_QUANTITY');
   if (!Number.isFinite(proposal.limitPrice) || proposal.limitPrice <= 0) reasons.push('INVALID_PRICE');
+  const maxOrderNotionalUsd = context.maxOrderNotionalUsd ?? PAPER_MAX_ORDER_NOTIONAL_USD;
+  const maxOrdersPerDay = context.maxOrdersPerDay ?? PAPER_MAX_ORDERS_PER_DAY;
+  const dailyLossLimitUsd = context.dailyLossLimitUsd ?? PAPER_DAILY_LOSS_LIMIT_USD;
   const notional = proposal.quantity * proposal.limitPrice;
-  if (!Number.isFinite(notional) || notional > PAPER_MAX_ORDER_NOTIONAL_USD) reasons.push('ORDER_NOTIONAL_LIMIT');
-  if (context.ordersToday >= PAPER_MAX_ORDERS_PER_DAY) reasons.push('DAILY_ORDER_LIMIT');
-  if (!Number.isFinite(context.dailyLossUsd) || context.dailyLossUsd >= PAPER_DAILY_LOSS_LIMIT_USD) reasons.push('DAILY_LOSS_LIMIT');
+  if (!Number.isFinite(notional) || notional > maxOrderNotionalUsd) reasons.push('ORDER_NOTIONAL_LIMIT');
+  if (context.ordersToday >= maxOrdersPerDay) reasons.push('DAILY_ORDER_LIMIT');
+  if (!Number.isFinite(context.dailyLossUsd) || context.dailyLossUsd >= dailyLossLimitUsd) reasons.push('DAILY_LOSS_LIMIT');
+
+  // Optional extended context must be complete and finite. A partially supplied
+  // pair (current or max) fails closed instead of silently skipping the check.
+  const isCount = (value: number | undefined) => value === undefined || (Number.isFinite(value) && value >= 0);
+  const pairValid = (current: number | undefined, max: number | undefined, positiveMax = false) => {
+    if (current === undefined && max === undefined) return true;
+    if (current === undefined || max === undefined) return false;
+    if (!Number.isFinite(current) || current < 0 || !Number.isFinite(max) || max < 0) return false;
+    return positiveMax ? max > 0 : true;
+  };
+  const positiveLimit = (value: number | undefined) => value === undefined || (Number.isFinite(value) && value > 0);
+  const invalidContext = !isCount(context.ordersToday) || !Number.isFinite(context.dailyLossUsd)
+    || !positiveLimit(context.maxOrderNotionalUsd) || !positiveLimit(context.maxOrdersPerDay) || !positiveLimit(context.dailyLossLimitUsd)
+    || (context.maxOrdersPerDay !== undefined && !Number.isInteger(context.maxOrdersPerDay))
+    || (context.marketDataFresh !== undefined && typeof context.marketDataFresh !== 'boolean')
+    || !pairValid(context.currentSymbolExposureUsd, context.maxSymbolExposureUsd)
+    || !pairValid(context.currentPortfolioExposureUsd, context.maxPortfolioExposureUsd)
+    || !pairValid(context.currentAgentExposureUsd, context.maxAgentExposureUsd)
+    || !pairValid(context.dailyDrawdownPct, context.maxDailyDrawdownPct)
+    || !pairValid(context.ordersInWindow, context.maxOrdersInWindow, true)
+    || !pairValid(context.executionErrorsInWindow, context.maxExecutionErrorsInWindow, true);
+  if (invalidContext) reasons.push('INVALID_RISK_CONTEXT');
+  if (context.marketDataFresh === false) reasons.push('STALE_MARKET_DATA');
+
+  // Exposure limits guard new exposure only; sells reduce exposure.
+  const exposureNotional = proposal.side === 'BUY' && Number.isFinite(notional) && notional > 0 ? notional : 0;
+  if (exposureNotional > 0) {
+    if (context.currentSymbolExposureUsd !== undefined && context.maxSymbolExposureUsd !== undefined
+      && context.currentSymbolExposureUsd + exposureNotional > context.maxSymbolExposureUsd + 1e-9) reasons.push('SYMBOL_EXPOSURE_LIMIT');
+    if (context.currentPortfolioExposureUsd !== undefined && context.maxPortfolioExposureUsd !== undefined
+      && context.currentPortfolioExposureUsd + exposureNotional > context.maxPortfolioExposureUsd + 1e-9) reasons.push('PORTFOLIO_EXPOSURE_LIMIT');
+    if (context.currentAgentExposureUsd !== undefined && context.maxAgentExposureUsd !== undefined
+      && context.currentAgentExposureUsd + exposureNotional > context.maxAgentExposureUsd + 1e-9) reasons.push('AGENT_EXPOSURE_LIMIT');
+  }
+  if (context.dailyDrawdownPct !== undefined && context.maxDailyDrawdownPct !== undefined
+    && context.dailyDrawdownPct >= context.maxDailyDrawdownPct) reasons.push('DRAWDOWN_LIMIT');
+  if (context.ordersInWindow !== undefined && context.maxOrdersInWindow !== undefined
+    && context.ordersInWindow >= context.maxOrdersInWindow) reasons.push('ORDER_RATE_LIMIT');
+  if (context.executionErrorsInWindow !== undefined && context.maxExecutionErrorsInWindow !== undefined
+    && context.executionErrorsInWindow >= context.maxExecutionErrorsInWindow) reasons.push('EXECUTION_ERROR_BREAKER');
+
   return { approved: reasons.length === 0, reasons, checkedAt: new Date().toISOString() };
 }
 export function calculateOrderNotional(quantity: number, price: number): number {

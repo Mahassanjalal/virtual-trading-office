@@ -7,6 +7,7 @@ import { OfficeService } from './office/office.service';
 import { PersistenceService } from './persistence/persistence.service';
 import { MarketDataService } from './market/market-data.service';
 import { AutomationService } from './automation/automation.service';
+import { OrdersService } from './orders/orders.service';
 
 @Controller('health')
 export class HealthController {
@@ -15,6 +16,7 @@ export class HealthController {
     private readonly persistence: PersistenceService,
     private readonly market: MarketDataService,
     private readonly automation: AutomationService,
+    private readonly orders: OrdersService,
   ) {}
 
   @Public()
@@ -36,11 +38,14 @@ export class HealthController {
   async readiness() {
     const market = this.market.getSnapshot();
     const postgresReady = await this.persistence.checkHealth();
+    const reconciliation = postgresReady ? await this.orders.reconcile('default-paper') : null;
     return {
-      ready: postgresReady && this.market.isFresh(),
+      ready: postgresReady && this.market.isFresh() && reconciliation?.reconciled !== false,
       dependencies: {
         postgres: postgresReady ? 'ready' : 'unavailable',
         marketData: market.status === 'RUNNING' ? 'ready' : 'degraded',
+        reconciliation: reconciliation ? (reconciliation.reconciled ? 'ready' : 'drift') : 'unavailable',
+        reconciliationIssues: reconciliation?.issueCount ?? 0,
       },
       mode: 'PAPER',
       liveTradingEnabled: false,

@@ -1,17 +1,21 @@
-import { BadRequestException, Injectable, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, Injectable, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { OrderProposal, PaperOrder } from '@vto/contracts';
-import { evaluatePaperOrder } from '@vto/trading-domain';
+import { evaluatePaperOrder, PAPER_EXECUTION_ERROR_WINDOW_MS, type RiskContext } from '@vto/trading-domain';
 import { simulatePaperExecution } from './paper-execution.adapter';
 import { AgentsService } from '../agents/agents.service';
+import { MarketDataService } from '../market/market-data.service';
 import { OfficeService } from '../office/office.service';
 import { PersistenceService } from '../persistence/persistence.service';
+import { RiskService } from '../risk/risk.service';
 import { TradingRepository } from './trading.repository';
+import type { RiskRuntimeInputs } from './locked-risk';
 
 @Injectable()
 export class OrdersService implements OnModuleInit {
   private readonly accountOrders = new Map<string, PaperOrder[]>();
   private readonly accountIdempotency = new Map<string, Map<string, PaperOrder>>();
+  private readonly accountExecutionErrors = new Map<string, number[]>();
   private ordersFor(accountId: string): PaperOrder[] { let value=this.accountOrders.get(accountId); if(!value){value=[];this.accountOrders.set(accountId,value);} return value; }
   private idempotencyFor(accountId: string): Map<string,PaperOrder> { let value=this.accountIdempotency.get(accountId); if(!value){value=new Map();this.accountIdempotency.set(accountId,value);} return value; }
   constructor(
@@ -19,9 +23,12 @@ export class OrdersService implements OnModuleInit {
     private readonly office: OfficeService,
     private readonly persistence: PersistenceService,
     private readonly tradingRepository: TradingRepository,
+    private readonly market: MarketDataService,
+    private readonly risk: RiskService,
   ) {}
 
   async onModuleInit(): Promise<void> {
+    await this.persistence.waitUntilReady?.();
     if (this.tradingRepository.isEnabled()) await this.tradingRepository.reconcileAllOrderStates();
     await this.refresh('default-paper');
     if (!this.tradingRepository.isEnabled()) {
@@ -40,11 +47,53 @@ export class OrdersService implements OnModuleInit {
     const key=accountId==='default-paper'?'orders.history':`orders.history.${accountId}`;
     return this.persistence.save(key,this.ordersFor(accountId).slice(0,2000));
   }
+  reconcile(accountId='default-paper') { return this.tradingRepository.reconcileAccount(accountId); }
+  private recordExecutionError(accountId='default-paper'): void {
+    const cutoff = Date.now() - PAPER_EXECUTION_ERROR_WINDOW_MS;
+    const recent = (this.accountExecutionErrors.get(accountId) ?? []).filter(timestamp => timestamp >= cutoff);
+    recent.push(Date.now());
+    this.accountExecutionErrors.set(accountId, recent);
+  }
+  private executionErrorsInWindow(accountId='default-paper'): number {
+    const cutoff = Date.now() - PAPER_EXECUTION_ERROR_WINDOW_MS;
+    return (this.accountExecutionErrors.get(accountId) ?? []).filter(timestamp => timestamp >= cutoff).length;
+  }
   list(accountId='default-paper'): PaperOrder[] { return this.ordersFor(accountId).slice(0,100); }
   listForAgent(agentId:string,accountId='default-paper'): PaperOrder[] { return this.ordersFor(accountId).filter(order=>order.proposal.agentId===agentId).slice(0,2000); }
 
+  /** Current mark prices and feed health are not stored in the trading tables; pass them into the locked transactions. */
+  private runtime(accountId: string): RiskRuntimeInputs {
+    return {
+      marketDataFresh: this.market.isFresh(),
+      executionErrorsInWindow: this.executionErrorsInWindow(accountId),
+      markPriceFor: (symbol: string) => {
+        try {
+          const price = typeof this.market.getPrice === 'function' ? this.market.getPrice(symbol) : undefined;
+          return typeof price === 'number' && Number.isFinite(price) && price > 0 ? price : undefined;
+        } catch { return undefined; }
+      },
+    };
+  }
+
+  private mapAgentRaceError(error: unknown): never {
+    const message = error instanceof Error ? error.message : String(error);
+    if (message.includes('ACTIVE agent') || message.includes('watch symbol') || message.includes('was not found in this account')) {
+      throw new BadRequestException(message);
+    }
+    throw error;
+  }
+
   async submit(proposal: OrderProposal, accountId = 'default-paper'): Promise<PaperOrder> {
     await this.office.refreshAccount(accountId);
+    if (this.tradingRepository.isEnabled()) await this.refresh(accountId);
+    // Fail closed: an account with ledger drift cannot submit new paper orders until reconciliation passes.
+    const reconciliation = await this.tradingRepository.reconcileAccount(accountId);
+    if (!reconciliation.reconciled) {
+      throw new ServiceUnavailableException(
+        `Paper trading is paused because account reconciliation found ${reconciliation.issueCount} ledger issue(s): `
+        + reconciliation.issues.slice(0, 3).map(issue => issue.code).join(', '),
+      );
+    }
     const orders=this.ordersFor(accountId); const idempotency=this.idempotencyFor(accountId);
     const prior = idempotency.get(proposal.idempotencyKey);
     if (prior) return prior;
@@ -68,25 +117,18 @@ export class OrdersService implements OnModuleInit {
     const fillPrice = execution.fillPrice;
     const executionProposal = { ...proposal, limitPrice: fillPrice };
     const notional = execution.notionalUsd;
-    const snapshot = this.office.getPortfolio(accountId);
-    const dailyLossUsd = Math.max(0, snapshot.startingCash - snapshot.equity);
-    const risk = evaluatePaperOrder(executionProposal, {
-      killSwitchActive: this.office.isKillSwitchActive(accountId),
-      liveTradingEnabled: false,
-      ordersToday: snapshot.ordersToday,
-      dailyLossUsd,
-    });
-    if (notional > agentRiskBudgetUsd) { risk.approved = false; risk.reasons.push('ORDER_NOTIONAL_LIMIT'); }
-    if (proposal.side === 'BUY' && notional + execution.feeUsd > snapshot.cash) {
-      risk.approved = false; risk.reasons.push('ORDER_NOTIONAL_LIMIT');
-    }
+    const runtime = this.runtime(accountId);
 
     if (proposal.timeInForce === 'GTC' || proposal.orderType === 'LIMIT') {
       if (proposal.orderType !== 'LIMIT' || proposal.timeInForce !== 'GTC') {
         throw new BadRequestException('Resting paper orders must use orderType=LIMIT and timeInForce=GTC.');
       }
       if (!this.tradingRepository.isEnabled()) throw new BadRequestException('Resting paper orders require PostgreSQL persistence.');
-      const result = await this.tradingRepository.submitPendingOrder({ accountId, proposal, risk, agent });
+      let result: PaperOrder;
+      try {
+        // The repository re-evaluates the full risk context from locked database rows and the persisted policy.
+        result = await this.tradingRepository.submitPendingOrder({ accountId, proposal, agent, runtime });
+      } catch (error) { this.mapAgentRaceError(error); }
       orders.unshift(result);
       idempotency.set(proposal.idempotencyKey, result);
       if (result.status === 'PENDING') await this.office.refreshAccount(accountId);
@@ -97,10 +139,12 @@ export class OrdersService implements OnModuleInit {
     }
 
     if (this.tradingRepository.isEnabled()) {
-      const fee = risk.approved ? execution.feeUsd : 0;
-      const result = await this.tradingRepository.submitPaperOrder({
-        accountId, proposal, risk, fillPrice, notionalUsd: notional, feeUsd: fee, agent,
-      });
+      let result: Awaited<ReturnType<TradingRepository['submitPaperOrder']>>;
+      try {
+        result = await this.tradingRepository.submitPaperOrder({
+          accountId, proposal, fillPrice, notionalUsd: notional, feeUsd: execution.feeUsd, agent, runtime,
+        });
+      } catch (error) { this.mapAgentRaceError(error); }
       const order = result.order;
       await this.office.refreshAccount(accountId);
       if (result.committed) {
@@ -113,6 +157,49 @@ export class OrdersService implements OnModuleInit {
       orders.unshift(order);
       idempotency.set(proposal.idempotencyKey, order);
       return order;
+    }
+
+    // In-memory mode (no PostgreSQL): evaluate with the account policy and in-memory office state.
+    const policy = await this.risk.getPolicy(accountId);
+    const snapshot = this.office.getPortfolio(accountId);
+    const dailyLossUsd = Math.max(0, snapshot.startingCash - snapshot.equity);
+    const dailyDrawdownPct = snapshot.startingCash > 0
+      ? (Math.max(0, snapshot.startingCash - snapshot.equity) / snapshot.startingCash) * 100 : 0;
+    const symbolExposure = snapshot.positions.filter(item => item.symbol === proposal.symbol)
+      .reduce((sum, item) => sum + item.marketValueUsd, 0);
+    const portfolioExposure = snapshot.positions.reduce((sum, item) => sum + item.marketValueUsd, 0);
+    const agentExposure = proposal.agentId
+      ? snapshot.positions.filter(item => item.agentId === proposal.agentId).reduce((sum, item) => sum + item.marketValueUsd, 0)
+      : undefined;
+    const orderCutoff = Date.now() - policy.orderRateWindowMs;
+    const ordersInWindow = orders.filter(order => Date.parse(order.createdAt) >= orderCutoff).length;
+    const riskContext: RiskContext = {
+      killSwitchActive: this.office.isKillSwitchActive(accountId),
+      liveTradingEnabled: false,
+      ordersToday: snapshot.ordersToday,
+      dailyLossUsd,
+      maxOrderNotionalUsd: policy.maxOrderNotionalUsd,
+      maxOrdersPerDay: policy.maxOrdersPerDay,
+      dailyLossLimitUsd: policy.dailyLossLimitUsd,
+      marketDataFresh: runtime.marketDataFresh,
+      currentSymbolExposureUsd: symbolExposure,
+      maxSymbolExposureUsd: policy.maxSymbolExposureUsd,
+      currentPortfolioExposureUsd: portfolioExposure,
+      maxPortfolioExposureUsd: policy.maxPortfolioExposureUsd,
+      ...(agentExposure === undefined ? {} : { currentAgentExposureUsd: agentExposure, maxAgentExposureUsd: policy.maxAgentExposureUsd }),
+      dailyDrawdownPct,
+      maxDailyDrawdownPct: policy.maxDailyDrawdownPct,
+      ordersInWindow,
+      maxOrdersInWindow: policy.maxOrdersInWindow,
+      executionErrorsInWindow: runtime.executionErrorsInWindow,
+      maxExecutionErrorsInWindow: policy.maxExecutionErrorsInWindow,
+    };
+    const risk = evaluatePaperOrder(executionProposal, riskContext);
+    if (notional > agentRiskBudgetUsd && !risk.reasons.includes('ORDER_NOTIONAL_LIMIT')) {
+      risk.approved = false; risk.reasons.push('ORDER_NOTIONAL_LIMIT');
+    }
+    if (proposal.side === 'BUY' && notional + execution.feeUsd > snapshot.cash) {
+      risk.approved = false; if (!risk.reasons.includes('ORDER_NOTIONAL_LIMIT')) risk.reasons.push('ORDER_NOTIONAL_LIMIT');
     }
 
     if (!risk.approved) {
@@ -130,6 +217,7 @@ export class OrdersService implements OnModuleInit {
     void this.persist(accountId).catch(error => console.error('VTO order persistence failed', error));
     return filled;
   }
+
   async applyFill(orderId: string, quantity: number, referencePrice: number, accountId = 'default-paper'): Promise<PaperOrder> {
     if (!this.tradingRepository.isEnabled()) throw new BadRequestException('Resting paper orders require PostgreSQL.');
     const order = this.ordersFor(accountId).find(item => item.id === orderId) ?? (await this.tradingRepository.listOrders(2000, accountId)).find(item => item.id === orderId);
@@ -142,9 +230,12 @@ export class OrdersService implements OnModuleInit {
     if (order.proposal.side === 'SELL' && execution.fillPrice < order.proposal.limitPrice) throw new BadRequestException('Simulated slippage would breach the sell limit.');
     let updated: PaperOrder;
     try {
-      updated = await this.tradingRepository.applyPaperFill(orderId, quantity, execution.fillPrice, execution.feeUsd, accountId);
+      // The fill transaction re-evaluates the full risk context from locked state.
+      updated = await this.tradingRepository.applyPaperFill(orderId, quantity, execution.fillPrice, execution.feeUsd, accountId, this.runtime(accountId));
     } catch (error) {
-      throw new BadRequestException(error instanceof Error ? error.message : 'Paper fill failed.');
+      const message = error instanceof Error ? error.message : String(error);
+      if (!message.includes('risk checks') && !message.includes('kill switch')) this.recordExecutionError(accountId);
+      throw new BadRequestException(message || 'Paper fill failed.');
     }
     const orders=this.ordersFor(accountId);
     const index = orders.findIndex(item => item.id === orderId);

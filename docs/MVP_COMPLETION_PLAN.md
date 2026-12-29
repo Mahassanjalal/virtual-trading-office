@@ -27,11 +27,11 @@ This plan is a functional audit, not a claim that all workflows currently pass. 
 | Strategy signal → risk → order → fill/reject → journal | Partial | Risk coverage expansion, reason/config-version trace linking, duplicate/concurrent submit tests and UI visibility of all terminal states |
 | GTC order → partial fills → cancel or complete | Partial | Reservation/accounting invariants across concurrent fills/cancel, kill switch, and account membership changes; explicit fill-vs-cancel race tests |
 | Portfolio/equity/P&L/fees/positions | Partial | Independent reconciliation of fills↔ledger↔cash↔positions; mark-price restart semantics; realized/unrealized and fee edge cases |
-| Automation start/stop/restart/kill switch | Partial / critical | Deterministic stop-vs-cycle and kill-switch-vs-fill failure tests; final transaction boundary must be authoritative; prove no post-stop new submissions and no post-kill fills |
-| Risk settings and breakers | Partial / critical | Enforce per-order, per-agent, per-symbol, account exposure, daily loss/drawdown, order rate, stale data and error breaker rules server-side; persistent breaker state and audit |
+| Automation start/stop/restart/kill switch | Improved | Deterministic stop-vs-cycle tests, kill-switch-vs-submit/fill tests and locked-transaction re-evaluation are in place. Remaining: browser E2E and a hard guard for a cycle that is already inside order commit when stop arrives. |
+| Risk settings and breakers | Improved | Per-account editable policy is persisted, audited and enforced from locked DB state in submit and fill transactions; policy UI exists on the Risk & Safety page. Remaining: persisted breaker state across restarts, breaker history UI and browser E2E. |
 | Backtest and compare results | Partial | Validate same config/evaluator as paper runner, chronological/no-lookahead/cost fixtures, long-run and edge-case tests, explicit data-quality and overfit caveats |
 | AI research → review → validate → deploy paused | Partial | Evidence fetch/verification or visibly unverified labels; approved config must be schema-mapped, backtested and risk-validated before application; red-team/evaluation and provider failover |
-| Authenticated dashboard under outage/empty/stale conditions | Improved, needs E2E | Verify no seeded account data/local danger controls leak into authenticated UI; explicit loading/empty/error/stale/expired states and 2D fallback |
+| Authenticated dashboard under outage/empty/stale conditions | Improved, needs E2E | Routed pages, offline overlay, empty states and a 2D floor fallback exist. Remaining: browser E2E across roles, outage and expired-session states. |
 | Operations, monitoring and recovery | Partial | Structured redacted logs, trace correlation, actionable alerts/SLOs, backup/restore and operational recovery drill |
 
 ## Prioritized execution plan
@@ -74,10 +74,13 @@ This plan is a functional audit, not a claim that all workflows currently pass. 
 - [x] Extend the deterministic risk decision contract with explicit reason codes for stale data, malformed risk snapshots, symbol/portfolio/agent exposure, drawdown, order-rate and repeated execution-error breakers.
 - [x] Add optional risk-context inputs and deterministic unit coverage for boundary rejection. **These new optional dimensions are not yet populated from persisted account policy/runtime snapshots; this is domain-engine groundwork, not end-to-end enforcement.**
 - [x] Add a pure, independent paper-ledger reconciliation evaluator and tests for order/fill quantity, order fees/status, cash-ledger and position-quantity consistency, plus invalid numeric state.
-- [ ] Wire reconciliation evaluator to PostgreSQL normalized order/fill/ledger/balance/position records and expose an account-scoped report; make readiness/trading fail closed on critical drift.
-- [ ] Persist and load validated risk policies; populate the extended risk context from locked database state and re-evaluate inside submit/fill transactions.
-- [ ] Add transaction-level invariant checks and deterministic race/failure-injection tests for kill switch, fill/cancel, stop/in-flight cycle and concurrent requests.
+- [x] Wire reconciliation evaluator to PostgreSQL normalized order/fill/ledger/balance/position records and expose an account-scoped report (`GET /orders/reconciliation`); readiness fails on drift and paper order submission fails closed on unreconciled accounts. Covered by a PostgreSQL integration test that injects cash drift.
+- [x] Populate the extended risk context (market freshness, symbol/portfolio/agent exposure from the refreshed snapshot, drawdown, rolling order-rate and execution-error window). Limits are reviewed prototype constants in `@vto/trading-domain`.
+- [x] Persist and load editable per-account risk policies (`vto_account_risk_policies`, `GET/PATCH /risk/policy`, audit log, version) and re-evaluate all context dimensions from locked database state inside submit, pending-order submit and fill transactions. Covered by PostgreSQL integration tests for policy enforcement in submit, policy-blocked fills and restored limits.
+- [x] Add deterministic race/failure-injection tests for submit-vs-kill-switch, fill-vs-kill-switch, fill/cancel, stop-vs-in-flight cycle, policy change vs fill and reconciliation fail-closed submission.
+- [x] Add the Risk & Safety page with the owner/admin policy editor, reconciliation report and emergency controls; the AI Trading Floor is the routed home page with an animated 3D office, agent-to-agent floor talk, camera presets and a 2D fallback.
+- [ ] Remaining failure injection: membership revocation during active requests, concurrent sells/reservations, database failover and browser E2E across roles.
 
 ## Immediate next implementation batch
 
-Wire the pure reconciliation evaluator to normalized PostgreSQL records first, then make the transaction boundary enforce risk policy from authoritative locked account state. Follow with deterministic race/failure tests and recovery checks. Keep changes feature-wise and on this draft PR; do not merge or enable real-money execution as part of MVP completion.
+Next batch: persist breaker state across restarts, add browser E2E for the owner/admin/operator/researcher/viewer journeys, add membership-revocation and concurrent-sell failure tests, then finish agent decision traces and evidence verification. Keep changes feature-wise; do not merge or enable real-money execution as part of MVP completion.

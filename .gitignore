@@ -12,3 +12,5 @@ coverage/
 .vscode/
 playwright-report/
 test-results/
+*.tsbuildinfo
+screenshots/

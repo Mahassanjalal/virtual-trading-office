@@ -24,6 +24,7 @@ export class HistoricalCandlesService implements OnModuleInit, OnModuleDestroy {
   constructor(private readonly persistence: PersistenceService, private readonly binance: BinanceMarketDataProvider) {}
 
   async onModuleInit(): Promise<void> {
+    await this.persistence.waitUntilReady?.();
     if (this.persistence.isEnabled()) {
       const rows = await this.persistence.transaction(async client => {
         const result = await client.query<{

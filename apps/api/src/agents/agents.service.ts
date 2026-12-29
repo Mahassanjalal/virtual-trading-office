@@ -30,6 +30,7 @@ export class AgentsService implements OnModuleInit {
   }
 
   async onModuleInit(): Promise<void> {
+    await this.persistence.waitUntilReady?.();
     if (this.repository.isEnabled()) {
       await this.repository.seedDefault(DEFAULT_ACCOUNT,[...this.agents.values()]);
       return;

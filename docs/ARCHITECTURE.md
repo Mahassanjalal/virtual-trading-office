@@ -4,11 +4,11 @@
 Private operator web app. React 3D office/dashboard communicates with NestJS API. Backend owns agent registry, strategy execution, risk checks, order lifecycle, portfolio ledger, audit journal, and provider integration. Browser never holds broker credentials or decides if an order is safe.
 
 ## Components
-- Web: 3D scene, agent details, dashboard, timeline, controls, settings, accessible 2D table.
+- Web: routed React app. The AI Trading Floor is the home page: animated 3D office where agent avatars walk to colleagues, talk with speech bubbles driven by real market/account events, and show desk, wall-screen and activity detail; camera presets and a 2D fallback view. Separate pages for Dashboard, Market, Orders, Agents, Research, Backtests, Team and Risk & Safety share one account data provider.
 - API: REST commands/queries, validation, auth boundary, WebSocket gateway, rate limiting.
 - Agent runtime: scheduler/event-driven strategy runners; each agent has config/version, state, watchlist, timeframe, risk budget, decision trace.
 - Strategy: consumes normalized market snapshot and portfolio; returns typed signal/proposal only, no broker or secret access.
-- Risk service: centralized deterministic fail-closed checks; sole path to order creation.
+- Risk service: centralized deterministic fail-closed checks; sole path to order creation. Limits come from an editable, persisted per-account policy (`vto_account_risk_policies`) with domain defaults. Order submit and fill transactions load the policy and rebuild the full risk context from locked database rows (account balance `FOR UPDATE`, positions, rolling order window, mark prices, market freshness, execution-error count).
 - Order manager: idempotent commands, state transitions, paper/external adapter, reconciliation.
 - Paper broker: fills with configurable fees/spread/slippage, partial fills, rejection and cancellation.
 - Market data: normalized tick/candle model, provider adapters, health and stale/out-of-order validation.
@@ -21,10 +21,10 @@ Private operator web app. React 3D office/dashboard communicates with NestJS API
 1. Validated market event arrives.
 2. Versioned strategy evaluates it.
 3. Strategy emits constrained proposal with instrument, side, quantity/notional, type, expiry, and evidence metadata.
-4. Proposal schema validation and centralized risk engine.
-5. Risk outcome/reason codes persisted; rejection stops there.
+4. Proposal schema validation and centralized risk engine. The service preflight approves or rejects, then the order transaction re-evaluates the full policy context from locked state; the transaction decision is authoritative.
+5. Risk outcome/reason codes persisted on the order and every fill; rejection stops there.
 6. Approved proposal routes to paper broker by default; external execution adapter absent/disabled until later.
-7. Order transitions persist; fills update ledger transactionally.
+7. Order transitions persist; pending-order fills re-check kill switch, policy, exposure and drawdown in the locked fill transaction before ledger updates.
 8. Portfolio snapshots/events broadcast to UI.
 9. External-provider reconciliation added when applicable.
 

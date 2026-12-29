@@ -20,6 +20,7 @@ export class AuthService implements OnModuleInit {
   constructor(private readonly persistence: PersistenceService) {}
 
   async onModuleInit(): Promise<void> {
+    await this.persistence.waitUntilReady?.();
     if (!this.persistence.isEnabled()) return;
     const email = process.env.VTO_BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase();
     const password = process.env.VTO_BOOTSTRAP_ADMIN_PASSWORD;
