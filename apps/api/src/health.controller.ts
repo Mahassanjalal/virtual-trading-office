@@ -33,12 +33,13 @@ export class HealthController {
   }
 
   @Get('ready')
-  readiness() {
+  async readiness() {
     const market = this.market.getSnapshot();
+    const postgresReady = await this.persistence.checkHealth();
     return {
-      ready: this.persistence.isEnabled() && this.market.isFresh(),
+      ready: postgresReady && this.market.isFresh(),
       dependencies: {
-        postgres: this.persistence.isEnabled() ? 'ready' : 'unavailable',
+        postgres: postgresReady ? 'ready' : 'unavailable',
         marketData: market.status === 'RUNNING' ? 'ready' : 'degraded',
       },
       mode: 'PAPER',
