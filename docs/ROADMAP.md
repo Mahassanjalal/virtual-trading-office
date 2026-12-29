@@ -48,8 +48,8 @@
 - [x] Human-authored proposals, independent approval/rejection and append-only audit trail.
 - [x] Allowlisted OpenAI-compatible generation provider with strict schema validation, timeout, response cap and redirect rejection.
 - [x] Evidence-index validation, provider/model allowlists, token usage and configurable estimated-cost audit.
-- [x] AI generation always creates a `PROPOSED` item; independent human approval and explicit paper deployment remain mandatory.
-- [ ] Evidence retrieval/verification pipeline, prompt red-team/evaluation harness, model quality evaluation and per-account generation budgets.
+- [x] AI generation always creates a `PROPOSED` item; independent human approval and explicit paper deployment remain mandatory.\n- [x] Deployment atomically creates a PAUSED agent and marks the approved proposal deployed; unsupported strategy names are rejected.
+- [ ] Evidence retrieval/verification pipeline, prompt red-team/evaluation harness, model quality evaluation and multi-provider failover.\n- [x] Per-account daily and concurrent AI generation budgets with PostgreSQL advisory-lock reservation and token/cost audit.
 - [ ] Multi-provider failover and research output calibration.
 
 ## Milestone 7 — Operational readiness
@@ -63,4 +63,4 @@
 The application remains a paper-trading simulation. No broker adapter, broker credentials, real-money order route or live execution service is implemented. `LIVE_TRADING_ENABLED=false` is mandatory. Simulated results are not evidence of profitability or future performance.
 
 ## Current status
-The multi-account paper trading, AI research generation and concurrent account-runner changes are on draft PR #3. Latest CI run #211 passed build, typecheck, lint and PostgreSQL 16-backed tests. No PR is merged by this work.
+The multi-account paper trading, AI research generation and concurrent account-runner changes are on draft PR #3. Latest prior CI run #212 passed build, typecheck, lint and PostgreSQL 16-backed tests before the fresh audit fixes. CI is rerunning against the latest audit commits; do not consider the latest additions validated until that run succeeds. No PR is merged by this work.
