@@ -50,7 +50,8 @@ The MVP is complete only when the following critical journeys pass end-to-end on
 - [ ] Expand risk checks to all required exposure and drawdown dimensions; persist/reconcile breaker state.
 - [ ] Add order lifecycle and automation race/failure-injection tests; make stop/kill-switch linearizable against new submissions/fills.
 - [ ] Add an independent reconciliation command/test suite comparing order fills, ledger, balances and positions; fail readiness on unreconciled invariant violations.
-- [x] Agent creation, config editing and recent config revision history are now present in the dashboard for authorized roles.\n- [ ] Complete remaining operator journeys: role/member management, risk settings, provider status, full order history, and audit/decision detail.
+- [x] Agent creation, config editing and recent config revision history are now present in the dashboard for authorized roles.
+- [ ] Complete remaining operator journeys: role/member management, risk settings, provider status, full order history, and audit/decision detail.
 - [ ] Add evidence retrieval/verification and make unverifiable references explicitly labeled before approval; require backtest/risk validation for config activation.
 - [ ] Complete local install/restart/recovery smoke tests and browser-based owner/operator/viewer acceptance tests.
 - [ ] Add structured redacted logs, trace correlation, actionable alert definitions and backup/restore drill.
