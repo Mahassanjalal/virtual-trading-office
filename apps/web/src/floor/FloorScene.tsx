@@ -149,7 +149,7 @@ const WallScreen = memo(function WallScreen({ portfolio, market, agents, automat
 });
 
 const FloorBoard = memo(function FloorBoard() {
-  return <Html transform position={[-7.1, 2.25, -6.42]} distanceFactor={3.6} zIndexRange={[4, 0]} style={{ pointerEvents: 'none' }}>
+  return <Html transform position={[-7.7, 1.85, -6.42]} distanceFactor={5} zIndexRange={[4, 0]} style={{ pointerEvents: 'none' }}>
     <div className="floor-board">
       <span>FLOOR NOTES</span>
       <ol>
@@ -465,8 +465,10 @@ export function FloorCanvas(props: FloorSceneProps) {
     <pointLight position={[-7, 3.1, -2]} intensity={28} distance={13} color="#39d6b0" />
     <pointLight position={[7, 3.1, 3]} intensity={24} distance={13} color="#ffb86b" />
     <Room />
-    <WallScreen portfolio={portfolio} market={market} agents={agents} automationRunning={automationRunning} killSwitch={killSwitch} />
-    <FloorBoard />
+    {cameraMode === 'overview' && <>
+      <WallScreen portfolio={portfolio} market={market} agents={agents} automationRunning={automationRunning} killSwitch={killSwitch} />
+      <FloorBoard />
+    </>}
     <Lounge />
     {agents.map((agent, index) => <Workstation key={agent.id} position={deskSlot(index)} color={agent.color} status={agent.status} selected={selectedId === agent.id} />)}
     {agents.map((agent, index) => {
