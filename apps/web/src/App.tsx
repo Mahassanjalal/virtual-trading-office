@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import BacktestPanel from './BacktestPanel';
 import { ResearchPanel } from './ResearchPanel';
 import MarketChart from './MarketChart';
-import { vtoApi, type ApiAgent, type ApiAutomationStatus, type ApiEvent, type ApiHealth, type ApiMarketSnapshot, type ApiPortfolio, type ApiRiskStatus } from './api';
+import { vtoApi, type ApiAgent, type ApiAutomationStatus, type ApiEvent, type ApiMarketSnapshot, type ApiPortfolio, type ApiRiskStatus } from './api';
 
 type AgentStatus = 'ACTIVE' | 'WATCHING' | 'PAUSED' | 'STOPPED';
 type Trader = { id:string; name:string; symbol:string; strategy:string; status:AgentStatus; pnl:number; riskBudgetUsd:number; color:string };
@@ -52,7 +52,6 @@ export default function App(){
  const [traders,setTraders]=useState<Trader[]>(demoTraders);
  const [selected,setSelected]=useState(demoTraders[0].id);
  const [localPaused,setLocalPaused]=useState(false);
- const [apiHealth,setApiHealth]=useState<ApiHealth|null>(null);
  const [apiRisk,setApiRisk]=useState<ApiRiskStatus|null>(null);
  const [portfolio,setPortfolio]=useState<ApiPortfolio|null>(null);
  const [apiEvents,setApiEvents]=useState<ApiEvent[]>([]);
@@ -74,7 +73,7 @@ export default function App(){
   const refresh=async()=>{try{
    const [health,risk,agents,account,events,quotes,runner]=await Promise.all([vtoApi.health(),vtoApi.riskStatus(),vtoApi.agents(),vtoApi.portfolio(),vtoApi.events(),vtoApi.market(),vtoApi.automation()]);
    if(!mounted)return;
-   setApiHealth(health);setApiRisk(risk);setPortfolio(account);setApiEvents(events);setMarket(quotes);setAutomation(runner);setTraders(agents.map(mapAgent));setApiOnline(true);
+   setApiRisk(risk);setPortfolio(account);setApiEvents(events);setMarket(quotes);setAutomation(runner);setTraders(agents.map(mapAgent));setApiOnline(true);
   }catch{if(mounted)setApiOnline(false);}};
   void refresh();const timer=window.setInterval(()=>void refresh(),5000);
   return()=>{mounted=false;window.clearInterval(timer);};
