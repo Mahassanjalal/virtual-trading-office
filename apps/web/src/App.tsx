@@ -13,13 +13,13 @@ type AgentStatus = 'ACTIVE' | 'WATCHING' | 'PAUSED' | 'STOPPED';
 type Trader = { id:string; name:string; symbol:string; strategy:string; status:AgentStatus; pnl:number; riskBudgetUsd:number; strategyParameters:Record<string,number>; strategyConfigVersion:number; color:string };
 const demoTraders:Trader[]=[
  {id:'agent-01',name:'Atlas',symbol:'BTC/USD',strategy:'Trend following',status:'ACTIVE',pnl:128.42,riskBudgetUsd:500,strategyParameters:{},strategyConfigVersion:1,color:'#58d6bd'},
- {id:'agent-02',name:'Nova',symbol:'ETH/USD',strategy:'Momentum',status:'ACTIVE',pnl:86.18,riskBudgetUsd:500,color:'#a78bfa'},
- {id:'agent-03',name:'Sage',symbol:'SOL/USD',strategy:'Mean reversion',status:'WATCHING',pnl:24.60,riskBudgetUsd:500,color:'#fbbf24'},
- {id:'agent-04',name:'Orion',symbol:'BTC/USD',strategy:'Breakout',status:'ACTIVE',pnl:-18.75,riskBudgetUsd:500,color:'#60a5fa'},
- {id:'agent-05',name:'Mira',symbol:'ETH/USD',strategy:'Volatility filter',status:'PAUSED',pnl:41.32,riskBudgetUsd:500,color:'#fb7185'},
- {id:'agent-06',name:'Zen',symbol:'SOL/USD',strategy:'Trend confirmation',status:'ACTIVE',pnl:57.90,riskBudgetUsd:500,color:'#34d399'},
- {id:'agent-07',name:'Quinn',symbol:'BTC/USD',strategy:'Paper scalper',status:'WATCHING',pnl:12.04,riskBudgetUsd:500,color:'#f97316'},
- {id:'agent-08',name:'Echo',symbol:'ETH/USD',strategy:'RSI signals',status:'ACTIVE',pnl:69.50,riskBudgetUsd:500,color:'#38bdf8'},
+ {id:'agent-02',name:'Nova',symbol:'ETH/USD',strategy:'Momentum',status:'ACTIVE',pnl:86.18,riskBudgetUsd:500,strategyParameters:{},strategyConfigVersion:1,color:'#a78bfa'},
+ {id:'agent-03',name:'Sage',symbol:'SOL/USD',strategy:'Mean reversion',status:'WATCHING',pnl:24.60,riskBudgetUsd:500,strategyParameters:{},strategyConfigVersion:1,color:'#fbbf24'},
+ {id:'agent-04',name:'Orion',symbol:'BTC/USD',strategy:'Breakout',status:'ACTIVE',pnl:-18.75,riskBudgetUsd:500,strategyParameters:{},strategyConfigVersion:1,color:'#60a5fa'},
+ {id:'agent-05',name:'Mira',symbol:'ETH/USD',strategy:'Volatility filter',status:'PAUSED',pnl:41.32,riskBudgetUsd:500,strategyParameters:{},strategyConfigVersion:1,color:'#fb7185'},
+ {id:'agent-06',name:'Zen',symbol:'SOL/USD',strategy:'Trend confirmation',status:'ACTIVE',pnl:57.90,riskBudgetUsd:500,strategyParameters:{},strategyConfigVersion:1,color:'#34d399'},
+ {id:'agent-07',name:'Quinn',symbol:'BTC/USD',strategy:'Paper scalper',status:'WATCHING',pnl:12.04,riskBudgetUsd:500,strategyParameters:{},strategyConfigVersion:1,color:'#f97316'},
+ {id:'agent-08',name:'Echo',symbol:'ETH/USD',strategy:'RSI signals',status:'ACTIVE',pnl:69.50,riskBudgetUsd:500,strategyParameters:{},strategyConfigVersion:1,color:'#38bdf8'},
 ];
 const colors = new Map(demoTraders.map(t=>[t.id,t.color]));
 function mapAgent(agent:ApiAgent):Trader{return {...agent,pnl:0,color:colors.get(agent.id)??'#58d6bd'};}
@@ -78,7 +78,7 @@ export default function App(){
    const [risk,agents,account,events,quotes,runner]=await Promise.all([vtoApi.riskStatus(),vtoApi.agents(),vtoApi.portfolio(),vtoApi.events(),vtoApi.market(),vtoApi.automation()]);
    if(!mounted)return;
    setApiRisk(risk);setPortfolio(account);setApiEvents(events);setMarket(quotes);setAutomation(runner);setTraders(agents.map(mapAgent));setApiOnline(true);
-  }catch{if(mounted)setApiOnline(false);}};
+  }catch(error){if(!mounted)return;if(error instanceof ApiRequestError&&error.status===401){vtoApi.clearSession();setAuthToken('');setAuthError('Your session expired or was revoked. Please sign in again.');setApiOnline(false);return;}setApiError(error instanceof Error?error.message:'The account API is unavailable.');setApiOnline(false);}};
   void refresh();const timer=window.setInterval(()=>void refresh(),5000);
   return()=>{mounted=false;window.clearInterval(timer);};
  },[authToken]);
