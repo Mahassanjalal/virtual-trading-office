@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { BarChart3, Play } from 'lucide-react';
 import { vtoApi, type BacktestResult } from './api';
 
-const DEFAULT_PARAMS:Record<string,Record<string,number>>={'Trend following':{fastEmaPeriod:5,slowEmaPeriod:15},'Trend confirmation':{fastEmaPeriod:5,slowEmaPeriod:15},Momentum:{momentumLookback:12,momentumThresholdPct:0.25},'Mean reversion':{rsiPeriod:14,rsiOversold:35,rsiOverbought:65},'RSI signals':{rsiPeriod:14,rsiOversold:30,rsiOverbought:70},Breakout:{breakoutLookback:20},'Volatility filter':{momentumLookback:8,momentumThresholdPct:0.3},'Paper scalper':{momentumLookback:4,momentumThresholdPct:0.12}};\nconst EXAMPLE = JSON.stringify(Array.from({ length: 40 }, (_, i) => {
+const DEFAULT_PARAMS:Record<string,Record<string,number>>={'Trend following':{fastEmaPeriod:5,slowEmaPeriod:15},'Trend confirmation':{fastEmaPeriod:5,slowEmaPeriod:15},Momentum:{momentumLookback:12,momentumThresholdPct:0.25},'Mean reversion':{rsiPeriod:14,rsiOversold:35,rsiOverbought:65},'RSI signals':{rsiPeriod:14,rsiOversold:30,rsiOverbought:70},Breakout:{breakoutLookback:20},'Volatility filter':{momentumLookback:8,momentumThresholdPct:0.3},'Paper scalper':{momentumLookback:4,momentumThresholdPct:0.12}};
+const EXAMPLE = JSON.stringify(Array.from({ length: 40 }, (_, i) => {
   const close = 100 + i * 0.8 + Math.sin(i / 2) * 3;
   return { timestamp: new Date(Date.UTC(2025, 0, 1 + i)).toISOString(), open: close - 0.4, high: close + 1, low: close - 1, close, volume: 1000 + i * 10 };
 }), null, 2);
