@@ -28,7 +28,7 @@
 - [ ] Failure-injection coverage for account membership revocation during active concurrent requests.\n- [ ] Agent strategy config edit/version history UI and independent approval of AI-proposed config before it can be applied.
 
 ## Milestone 4 — Realistic paper execution
-- [x] Long-only immediate paper fills, idempotency, risk limits, fees, spread and slippage.\n- [x] Strategy-specific validated parameters stored on each agent; automation and backtests share the same deterministic evaluator; parameter schema version is persisted.\n- [x] Role-gated config patch increments version and atomically stores immutable config history plus audit event.
+- [x] Long-only immediate paper fills, idempotency, risk limits, fees, spread and slippage.\n- [x] Strategy-specific validated parameters stored on each agent; automation and backtests share the same deterministic evaluator; parameter schema version is persisted.\n- [x] Role-gated config patch increments version and atomically stores immutable config history plus audit event; account-scoped history endpoint and dashboard editor/history view are available.
 - [x] Broker-independent internal paper execution adapter; no broker network path or credentials.
 - [x] GTC pending orders, partial/filled/cancelled/rejected states, transactional fill accounting and deterministic partial-liquidity matcher.
 - [x] Database order lifecycle reconciliation across all paper accounts.
