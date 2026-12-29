@@ -22,7 +22,7 @@ interface AccountRunnerState {
   lastCycleAt?: string;
   lastError?: string;
   lastTradeAt: Map<string, number>;
-  releaseRunnerLock?: () => Promise<void>;
+  releaseRunnerLock?: () => Promise<void>;\n  cyclePromise?: Promise<void>;
 }
 
 @Injectable()
@@ -102,23 +102,36 @@ export class AutomationService implements OnModuleDestroy {
     if (runner.timer) clearInterval(runner.timer);
     runner.timer = undefined;
     runner.running = false;
-    const release = runner.releaseRunnerLock;
-    runner.releaseRunnerLock = undefined;
-    if (release) void release().catch(error => console.error('VTO automation lock release failed', error));
+    if (!runner.cycleInProgress) this.releaseRunnerLease(runner);
     return this.status(accountId);
   }
 
-  private async runCycle(runner: AccountRunnerState): Promise<void> {
-    if (!runner.running || runner.cycleInProgress) return;
+  async stopAndWait(accountId = 'default-paper'): Promise<AutomationStatus> {
+    const runner = this.runners.get(accountId);
+    this.stop(accountId);
+    if (runner?.cyclePromise) await runner.cyclePromise;
+    if (runner) this.releaseRunnerLease(runner);
+    return this.status(accountId);
+  }
+
+  private releaseRunnerLease(runner: AccountRunnerState): void {
+    const release = runner.releaseRunnerLock;
+    runner.releaseRunnerLock = undefined;
+    if (release) void release().catch(error => console.error('VTO automation lock release failed', error));
+  }
+
+  private runCycle(runner: AccountRunnerState): Promise<void> {
+    if (!runner.running || runner.cycleInProgress) return Promise.resolve();
     runner.cycleInProgress = true;
-    try {
-      await this.executeCycle(runner);
-    } catch (error) {
+    const cycle = this.executeCycle(runner).catch(error => {
       runner.lastError = error instanceof Error ? error.message : String(error);
       this.office.addEvent('AUTOMATION_ERROR',runner.lastError,undefined,runner.accountId);
-    } finally {
+    }).finally(() => {
       runner.cycleInProgress = false;
-    }
+      if (!runner.running) this.releaseRunnerLease(runner);
+    });
+    runner.cyclePromise = cycle;
+    return cycle;
   }
 
   private async executeCycle(runner: AccountRunnerState): Promise<void> {
