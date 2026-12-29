@@ -139,6 +139,16 @@ describe('AuthService', () => {
     }, 'owner-1')).rejects.toThrow(/owner membership cannot be removed/i);
   });
 
+  it('lists members only for the authenticated account and includes active role status', async () => {
+    const query=vi.fn(async(sql:string,params:unknown[]=[] )=>({rows:[{user_id:'owner-1',email:'owner@example.com',role:'OWNER',is_active:true},{user_id:'member-1',email:'member@example.com',role:'VIEWER',is_active:false}]}));
+    const persistence={isEnabled:()=>true,transaction:async(work:(client:PoolClient)=>Promise<unknown>)=>work({query} as unknown as PoolClient)} as unknown as PersistenceService;
+    const service=new AuthService(persistence);
+    const members=await service.listAccountMembers({userId:'owner-1',accountId:'paper-a',email:'owner@example.com',role:'OWNER'});
+    expect(members).toEqual([{userId:'owner-1',email:'owner@example.com',role:'OWNER',isActive:true},{userId:'member-1',email:'member@example.com',role:'VIEWER',isActive:false}]);
+    expect(query.mock.calls[0]?.[0]).toContain('WHERE m.account_id=$1');
+    expect(query.mock.calls[0]?.[1]).toEqual(['paper-a']);
+  });
+
   it('adds an existing login identity to the active account with a scoped role', async () => {
     const calls: Array<{ sql: string; params: unknown[] }> = [];
     const query = vi.fn(async (sql: string, params: unknown[] = []) => {
