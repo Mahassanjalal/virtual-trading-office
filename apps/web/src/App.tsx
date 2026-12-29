@@ -109,6 +109,8 @@ export default function App(){
   </section>
   <section className="market-automation"><div className="market-strip"><div className="market-strip-title"><strong>Market watch</strong><span>{market?.source ?? 'CONNECTING'} · {market?.status ?? 'CONNECTING'} · paper execution only</span></div>{market?.quotes.map(quote=><div className="quote" key={quote.symbol}><span>{quote.symbol}</span><strong>{quote.price.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}</strong><small className={quote.change24hPct>=0?'positive':'negative'}>{quote.change24hPct>=0?'+':''}{quote.change24hPct.toFixed(2)}%</small></div>)}</div><div className="runner-controls"><div><strong>Strategy automation</strong><span>{automation?.running?'RUNNING · PAPER ORDERS AUTO-SUBMITTED':'STOPPED · Awaiting operator start'} · {automation?.ordersSubmitted??0} orders · {automation?.cycles??0} cycles</span></div><button className={automation?.running?'stop':'resume'} disabled={!apiOnline} onClick={()=>void toggleAutomation()}>{automation?.running?<Pause size={15}/>:<Play size={15}/>} {automation?.running?'Stop bots':'Start paper bots'}</button></div>{actionError&&<p className="action-error">{actionError}</p>}</section>
   <MarketChart />
+  <AgentCreationPanel online={apiOnline} role={authRole} onCreated={async agent=>{const next=(await vtoApi.agents()).map(mapAgent);setTraders(next);setSelected(agent.id);}}/>
+  <MemberManagementPanel online={apiOnline} role={authRole} userId={authUserId}/>
   <OrdersPanel online={apiOnline} role={authRole}/>
   <BacktestPanel />
   <ResearchPanel online={apiOnline} role={authRole} userId={authUserId}/>
