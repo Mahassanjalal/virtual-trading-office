@@ -68,6 +68,30 @@ export class AgentsService implements OnModuleInit {
     return agent;
   }
 
+  async updateConfig(
+    id: string, input: {strategyParameters?: TradingAgent['strategyParameters']; riskBudgetUsd?: number},
+    accountId = DEFAULT_ACCOUNT, actorUserId = 'system',
+  ): Promise<TradingAgent> {
+    const current = await this.get(id,accountId);
+    let strategyParameters;
+    try { strategyParameters = validateStrategyParameters(current.strategy,input.strategyParameters ?? current.strategyParameters); }
+    catch(error) { throw new BadRequestException(error instanceof Error ? error.message : 'Invalid strategy parameters.'); }
+    const riskBudgetUsd = input.riskBudgetUsd ?? current.riskBudgetUsd;
+    if (!Number.isFinite(riskBudgetUsd) || riskBudgetUsd < 1 || riskBudgetUsd > 1000) {
+      throw new BadRequestException('riskBudgetUsd must be between 1 and 1000 USD.');
+    }
+    if (this.repository.isEnabled()) {
+      const updated = await this.repository.updateConfig(accountId,id,strategyParameters,riskBudgetUsd,actorUserId);
+      if (!updated) throw new NotFoundException(`Agent ${id} not found in this paper account`);
+      return updated;
+    }
+    if (accountId !== DEFAULT_ACCOUNT) throw new BadRequestException('Non-default paper accounts require PostgreSQL persistence.');
+    const updated = {...current,strategyParameters,riskBudgetUsd,strategyConfigVersion:current.strategyConfigVersion+1,updatedAt:new Date().toISOString()};
+    this.agents.set(id,updated);
+    void this.persist().catch(error => console.error('VTO agent config persistence failed',error));
+    return updated;
+  }
+
   async setStatus(id: string, status: AgentStatus, accountId = DEFAULT_ACCOUNT): Promise<TradingAgent> {
     if (this.repository.isEnabled()) {
       const updated = await this.repository.setStatus(accountId,id,status);
