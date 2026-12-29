@@ -47,7 +47,7 @@ API: http://localhost:3000/api/v1 · Web: http://localhost:5173
 - `GET /market/candles?symbol=BTC/USD&timeframe=1h` — retrieve the latest stored candle batch.
 - `POST /market/candles` — validate/import caller-supplied OHLC candles.
 - `GET /automation/status`, `POST /automation/start`, `POST /automation/stop` — account-scoped paper runner controls. Automation is operator-started and stops on process restart.
-- `POST /risk/kill-switch`, `POST /risk/resume` — active-account paper order breaker.
+- `GET /risk/status`, `POST /risk/kill-switch`, `POST /risk/resume` — authenticated active-account kill-switch state and paper order breaker.
 - `POST /backtests`, `GET /backtests` — historical candle simulation and active-account run history.
 - `POST /backtests/walk-forward` — chronological out-of-sample folds and buy-and-hold benchmark comparison.
 - `GET /research/proposals`, `POST /research/proposals` — list/create human-authored proposals.
@@ -66,7 +66,7 @@ AI generation is optional. It is disabled unless a provider key is configured.
 - `VTO_RESEARCH_INPUT_USD_PER_1M` and `VTO_RESEARCH_OUTPUT_USD_PER_1M` — configure both to record estimated USD cost. If either is absent or usage is omitted by the provider, cost remains unknown (`null`).
 - `VTO_RESEARCH_MAX_RUNS_PER_ACCOUNT_PER_DAY` and `VTO_RESEARCH_MAX_CONCURRENT_RUNS_PER_ACCOUNT` — configurable account-scoped generation quotas (defaults: 20 per day and 2 in flight). Reservation is serialized with a PostgreSQL advisory transaction lock.
 
-The provider call has a 30-second timeout, rejects redirects, caps response size and output tokens, and exposes no tools or broker credentials. Model output is schema-validated; evidence references must point to the request's supplied URL indices. Raw research briefs are not persisted. Usage, provider/model, prompt version, estimated cost and success/failure codes are stored in `vto_ai_research_runs`. AI-generated proposals always start as `PROPOSED`; no generation path can approve, deploy, activate or submit an order. Evidence URLs are references supplied by the user and are not independently verified.
+The provider call has a 30-second timeout, rejects redirects, caps response size and output tokens, and exposes no tools or broker credentials. Model output is schema-validated and limited to the paper engine's built-in strategies (Trend following, Momentum, Mean reversion, Breakout, Volatility filter, Paper scalper, RSI signals, Trend confirmation); evidence references must point to the request's supplied URL indices. Strategy parameters and risk fields are proposal metadata only; the engine uses its existing fixed built-in rules and does not dynamically interpret arbitrary AI parameters. Deployment atomically creates a PAUSED agent and marks the proposal DEPLOYED. Raw research briefs are not persisted. Usage, provider/model, prompt version, estimated cost and success/failure codes are stored in `vto_ai_research_runs`. AI-generated proposals always start as `PROPOSED`; no generation path can approve, deploy, activate or submit an order. Evidence URLs are references supplied by the user and are not independently verified.
 
 ## WebSocket market feed
 - Socket.IO namespace: `/market` on the API origin.
