@@ -50,7 +50,7 @@ export class AgentsRepository {
     return result.rows[0] ? mapAgent(result.rows[0]) : null;
   }
 
-  async updateConfig(accountId: string, agentId: string, strategyParameters: Record<string,number>, riskBudgetUsd: number, actorUserId: string): Promise<TradingAgent | null> {
+  async updateConfig(accountId: string, agentId: string, strategyParameters: TradingAgent['strategyParameters'], riskBudgetUsd: number, actorUserId: string): Promise<TradingAgent | null> {
     return this.persistence.transaction(async client => {
       const result = await client.query<AgentRow>(
         `UPDATE vto_agents SET strategy_parameters=$3::jsonb,strategy_config_version=strategy_config_version+1,
