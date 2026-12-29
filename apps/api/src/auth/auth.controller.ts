@@ -24,6 +24,12 @@ export class AuthController {
   }
 
   @Roles('OWNER','ADMIN')
+  @Get('members') listMembers(@Req() request: Request) {
+    const user=(request as Request & {user:AuthenticatedUser}).user;
+    return this.auth.listAccountMembers(user);
+  }
+
+  @Roles('OWNER','ADMIN')
   @Post('members')
   addAccountMember(@Req() request: Request, @Body() body: AddAccountMemberDto) {
     const user=(request as Request & {user:AuthenticatedUser}).user;
