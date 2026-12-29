@@ -9,7 +9,8 @@ export interface ApiMarketCandle{symbol:string;timeframe:string;timestamp:string
 export interface ApiMarketQuote{symbol:string;price:number;change24hPct:number;source:ApiMarketSource;updatedAt:string;tickCount:number;}
 export interface ApiMarketSnapshot{source:ApiMarketSource;status:'CONNECTING'|'RUNNING'|'STALE';tickIntervalMs:number;quotes:ApiMarketQuote[];lastUpdatedAt:string;lastError?:string;}
 export interface ApiAutomationStatus{running:boolean;mode:'PAPER';marketSource:ApiMarketSource;intervalMs:number;cycles:number;signals:number;ordersSubmitted:number;lastCycleAt?:string;lastError?:string;}
-export interface ApiHealth{status:'ok'|'degraded';mode:'PAPER';liveTradingEnabled:false;killSwitchActive:boolean;uptimeSeconds:number;storage:'IN_MEMORY'|'POSTGRES';}\nexport interface ApiRiskStatus{active:boolean;mode:'PAPER';accountId:string;}
+export interface ApiHealth{status:'ok'|'degraded';mode:'PAPER';liveTradingEnabled:false;killSwitchActive:boolean;uptimeSeconds:number;storage:'IN_MEMORY'|'POSTGRES';}
+export interface ApiRiskStatus{active:boolean;mode:'PAPER';accountId:string;}
 const TOKEN_KEY='vto_access_token';
 function readToken():string|null{try{return typeof sessionStorage==='undefined'?null:sessionStorage.getItem(TOKEN_KEY);}catch{return null;}}
 function writeToken(token:string|null):void{try{if(typeof sessionStorage!=='undefined'){if(token)sessionStorage.setItem(TOKEN_KEY,token);else sessionStorage.removeItem(TOKEN_KEY);}}catch{/* storage may be disabled; token remains unavailable on reload */}}
