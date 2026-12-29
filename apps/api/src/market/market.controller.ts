@@ -11,6 +11,7 @@ export class MarketController {
   constructor(private readonly market: MarketDataService, private readonly candles: HistoricalCandlesService) {}
   @Roles('OWNER', 'ADMIN', 'OPERATOR')
   @Post('candles') importCandles(@Body() input: ImportCandlesDto) { return this.candles.import(input); }
+  @Roles('OWNER','ADMIN','OPERATOR','RESEARCHER')
   @Get('candles/provider')
   async ingestProviderCandles(@Query('symbol') symbol: string, @Query('timeframe') timeframe: string, @Query('limit') limit?: string) {
     if (!(PAPER_SYMBOL_ALLOWLIST as readonly string[]).includes(symbol)) throw new BadRequestException('Unsupported market symbol.');
