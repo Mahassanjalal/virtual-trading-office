@@ -79,6 +79,7 @@ export class AgentsService implements OnModuleInit {
     accountId = DEFAULT_ACCOUNT, actorUserId = 'system',
   ): Promise<TradingAgent> {
     const current = await this.get(id,accountId);
+    if(current.status==='ACTIVE'||current.status==='WATCHING')throw new BadRequestException('Pause or stop the agent before changing its strategy configuration.');
     let strategyParameters;
     try { strategyParameters = validateStrategyParameters(current.strategy,input.strategyParameters ?? current.strategyParameters); }
     catch(error) { throw new BadRequestException(error instanceof Error ? error.message : 'Invalid strategy parameters.'); }
