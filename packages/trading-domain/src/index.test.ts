@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calculateEma, calculateRsi, evaluatePaperOrder, evaluateStrategy } from './index';
+import { calculateEma, calculateRsi, evaluatePaperOrder, evaluateStrategy, validateStrategyParameters } from './index';
 
 describe('paper risk gate', () => {
   const proposal = { agentId: 'agent-01', symbol: 'BTC/USD', side: 'BUY' as const, quantity: 0.001, limitPrice: 50000, idempotencyKey: 'test-key' };
