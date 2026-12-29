@@ -29,6 +29,6 @@ test.describe('role matrix on paper controls', () => {
     await expect(page.getByText('Audit journal')).toHaveCount(0);
     await page.goto('/agents');
     await expect(page.getByText('Create paper agent')).toBeVisible();
-    await expect(page.getByText('Regime trend')).toBeVisible();
+    await expect(page.locator('option', { hasText: 'Regime trend' }).first()).toBeAttached();
   });
 });

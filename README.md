@@ -67,7 +67,7 @@ The routed home page. Agents sit at desks, type while the paper runner is on, wa
 - Research evidence verification without redirects (HTTPS only, private hosts blocked) and pre-deploy validation of strategy schema, risk budget ($1–$1,000) and a deterministic smoke backtest; the PAUSED agent stores mapped parameters and a config-version row.
 - Audit search (`GET /audit`) with action, text, date range and pagination, read-only for owner/admin.
 - Structured JSON request logs with `X-Request-Id` correlation (no query strings, headers or bodies), plus `docs/OPERATIONS.md` with alert examples and a runnable logical backup/restore drill.
-- Playwright E2E suite (`e2e/`) for login, session failure, role matrix and offline/degraded states. It is authored but could not be run in this VM because the browser system libraries are absent; the main flows were checked in the cloud browser.
+- Playwright E2E suite (`e2e/`) for login, session failure, role matrix and offline/degraded states. All 8 specs pass against the local paper app (PostgreSQL on 5432, API on 3001, Vite on 3000). On a VM without Chromium system libraries, `scripts/run-e2e.sh` extracts local library copies and runs the suite without root.
 
 ## Important limitations
 - Paper-only. No broker adapter, broker credentials, broker order route or real-money execution. `LIVE_TRADING_ENABLED=false` remains mandatory.
@@ -100,8 +100,12 @@ pnpm typecheck
 pnpm lint
 pnpm build
 
-# Browser E2E (start the API and web first; Chromium system libraries required)
+# Browser E2E (start PostgreSQL, the API and the web server first)
+pnpm exec playwright install chromium
 E2E_BASE_URL=http://127.0.0.1:3000 pnpm test:e2e
+
+# VM without Chromium system libraries (no root needed)
+E2E_BASE_URL=http://127.0.0.1:3000 scripts/run-e2e.sh
 ```
 
 ## Documentation

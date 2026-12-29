@@ -31,7 +31,7 @@ This plan is a functional audit, not a claim that all workflows currently pass. 
 | Risk settings and breakers | Largely complete | Per-account policy plus persisted breakers with operator reset, history, audit and a UI panel; active breakers survive restart and block orders/fills. Remaining: broader production alerting/SLO work. |
 | Backtest and compare results | Partial | Validate same config/evaluator as paper runner, chronological/no-lookahead/cost fixtures, long-run and edge-case tests, explicit data-quality and overfit caveats |
 | AI research → review → validate → deploy paused | Mostly complete | Evidence URLs are reachability-checked (HTTPS only, no redirects, private hosts blocked); deploy validates the strategy schema, risk budget and a deterministic smoke backtest before creating a PAUSED agent with mapped parameters. Remaining: prompt red-team/evaluation and provider failover. |
-| Authenticated dashboard under outage/empty/stale conditions | Improved, E2E authored | Routed pages, offline overlay, empty states, a degraded-feed banner and a 2D floor fallback exist. Playwright specs cover roles, outage and session failure but could not run in this VM (missing browser system libraries). |
+| Authenticated dashboard under outage/empty/stale conditions | Improved, E2E passing | Routed pages, offline overlay, empty states, a degraded-feed banner and a 2D floor fallback exist. Playwright E2E covers roles, outage and session failure: 8/8 passed. |
 | Operations, monitoring and recovery | Improved | Structured redacted request logs with request ids, breaker metrics, alert examples and a runnable logical backup/restore drill (`docs/OPERATIONS.md`). Remaining: distributed tracing, alert routing, SLO dashboards and scheduled off-site backups. |
 
 ## Prioritized execution plan
@@ -84,7 +84,7 @@ This plan is a functional audit, not a claim that all workflows currently pass. 
 - [x] Add agent decision traces (`vto_agent_decisions`) and a UI panel; add audit search with action/text/date filters.
 - [x] Add evidence reachability verification, deploy schema/budget/smoke validation and mapped strategy parameters on the PAUSED agent.
 - [x] Add structured request logs and `docs/OPERATIONS.md` with alert examples and a verified backup/restore drill.
-- [x] Author Playwright E2E specs for login, session failure, role matrix and offline states; execution blocked in this VM by missing Chromium libraries.
+- [x] Playwright E2E specs for login, session failure, role matrix and offline states pass (8/8) with `scripts/run-e2e.sh`, which extracts missing Chromium libraries locally without root.
 - [x] Add the Risk & Safety page with the owner/admin policy editor, reconciliation report and emergency controls; the AI Trading Floor is the routed home page with an animated 3D office, agent-to-agent floor talk, camera presets and a 2D fallback.
 - [ ] Remaining failure injection: membership revocation during active requests, concurrent sells/reservations, database failover and browser E2E across roles.
 

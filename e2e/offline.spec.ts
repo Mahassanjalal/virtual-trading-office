@@ -6,7 +6,7 @@ test.describe('degraded API states fail visibly instead of silently', () => {
     await login(page);
     await page.route('**/api/v1/**', route => route.abort('failed'));
     await page.goto('/research');
-    await expect(page.getByText('API OFFLINE')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('API OFFLINE', { exact: true })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByRole('button', { name: /generate proposal/i })).toBeDisabled();
   });
 

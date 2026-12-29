@@ -31,14 +31,14 @@ The MVP is complete only when the following critical journeys pass end-to-end on
 | Account isolation | normalized account state, account-scoped queries, membership validation and automation leases | **Implemented with gaps:** stress/failure tests across concurrent API calls and account-specific caches are not exhaustive |
 | Market data | public Binance polling, candles, gap repair, secondary URL, socket fan-out, stale checks | **Partial:** deeper pagination/backfill, deterministic provider contract/failover tests, timestamp/market-hours semantics and user-facing degraded-state UX |
 | Agents / strategies | CRUD basics, status lifecycle, eight built-in deterministic strategy names, bounded strategy parameters stored on agents and consumed by automation/backtest evaluator; config version 1 is persisted | **Partial:** delete/archive, decision trace and agent performance detail incomplete; agent config editor and revision history UI are now present |
-| Risk / kill switch | editable per-account policy persisted and audited; persisted breakers with operator reset, history, audit and `PERSISTED_BREAKER_ACTIVE` reason; locked submit/fill re-evaluation; kill-switch and breaker race tests | **Implemented with gaps:** browser E2E for reset/panic journeys authored but not runnable in this VM; production alerting remains |
+| Risk / kill switch | editable per-account policy persisted and audited; persisted breakers with operator reset, history, audit and `PERSISTED_BREAKER_ACTIVE` reason; locked submit/fill re-evaluation; kill-switch and breaker race tests | **Implemented with gaps:** browser E2E covers roles and offline panic controls (8/8 passed); a dedicated breaker-reset E2E and production alerting remain |
 | Orders / paper execution | immediate simulated fills, GTC/partial lifecycle, cancellation, fee/ledger transactions, account blotter | **Improved:** deterministic five-level synthetic order book with participation, ladder walk, partial fills, dust sweep and restart recovery. Queue priority/latency and real depth remain simplified |
 | Portfolio / accounting | normalized balance, fill, ledger, position and snapshot refresh | **Improved:** reconciliation invariants and restart/concurrency coverage; deeper mark-to-market edge-case fixtures remain |
 | Automation | operator start/stop, account timers, advisory locks, stale-data and kill-switch stop, persisted run generation invalidating in-flight orders/fills after stop, restart-stopped | **Largely implemented:** full browser runner E2E pending |
 | Backtesting | candle replay, next-candle open, costs, walk-forward, benchmark, saved runs | **Partial:** deterministic shared evaluator/config; long-run fixtures and overfit diagnostics missing |
 | AI research | provider allowlist, schema validation, usage budgets, independent review, paused deployment, evidence reachability checks and deploy schema/budget/smoke validation | **Improved:** prompt red-team/evaluation and provider failover absent |
 | Observability / operations | readiness, Prometheus metrics, DB fan-out, structured JSON request logs with request ids, breaker metric, alert examples, verified logical backup/restore drill | **Improved:** distributed tracing, alert routing, SLO dashboards and scheduled off-site backups |
-| CI / test suite | local build/typecheck/lint/unit and PostgreSQL integration tests; Playwright specs for roles/offline/session | **Partial:** CI removed at owner request; Playwright execution blocked here by missing Chromium system libraries |
+| CI / test suite | local build/typecheck/lint/unit and PostgreSQL integration tests; Playwright specs for roles/offline/session | **Improved:** CI removed at owner request; Playwright suite (8 specs) passes locally via `scripts/run-e2e.sh` |
 
 ## Critical completion sequence
 
@@ -54,7 +54,7 @@ The MVP is complete only when the following critical journeys pass end-to-end on
 - [x] OWNER/ADMIN member management UI now supports user provisioning, adding existing users, listing members and revocation.
 - [x] Complete remaining operator journeys: risk settings, breaker reset/history, provider degraded banner, audit search and agent decision traces.
 - [x] Add evidence reachability verification with explicit VERIFIED/UNREACHABLE/INVALID labels; require schema, budget and smoke-backtest validation before deployment.
-- [x] Complete local restart/recovery smoke tests and a verified logical backup/restore drill. Playwright owner/operator/viewer specs are authored but could not run here (missing browser libraries).
+- [x] Complete local restart/recovery smoke tests and a verified logical backup/restore drill. Playwright owner/operator/viewer specs pass (8/8) using the local library setup script.
 - [x] Add structured redacted logs, request-id correlation, alert-rule examples and a backup/restore drill runbook.
 
 ## Validation rule

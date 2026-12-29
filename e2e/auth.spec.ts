@@ -15,7 +15,7 @@ test.describe('authentication and session failure states', () => {
     await expect(page.getByText(/paper mode · no real orders/i)).toBeVisible();
     await page.goto('/risk');
     await expect(page.getByRole('heading', { name: /risk & safety/i })).toBeVisible();
-    await expect(page.getByText('Risk breakers')).toBeVisible();
+    await expect(page.getByText('Risk breakers', { exact: true })).toBeVisible();
     await page.goto('/agents');
     await expect(page.getByText('Decision trace')).toBeVisible();
   });
