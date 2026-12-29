@@ -69,12 +69,12 @@ export function ResearchPanel({ online, role, userId }: ResearchPanelProps) {
   const buttonStyle:React.CSSProperties={border:'1px solid #40516a',background:'#16243a',color:'#e5edf7',borderRadius:7,padding:'8px 11px',cursor:'pointer',fontSize:12};
   return <section style={{margin:'18px 0',padding:18,border:'1px solid #26384e',borderRadius:14,background:'#111c2e',color:'#e5edf7',display:'grid',gap:14}}>
     <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}>
-      <div><strong style={{fontSize:16}}>AI research & strategy proposals</strong><div style={{fontSize:12,color:'#91a5bd',marginTop:4}}>Draft generation only · independent approval required · paper deployment only</div></div>
+      <div><strong style={{fontSize:16}}>AI research & strategy proposals</strong><div style={{fontSize:12,color:'#91a5bd',marginTop:4}}>Draft generation only · built-in strategy names only · independent approval required</div></div>
       <span style={{fontSize:11,color:online?'#65d6b4':'#f7c35d'}}>{online?'ACCOUNT CONNECTED':'API OFFLINE'}</span>
     </div>
     {canGenerate&&<div style={{display:'grid',gap:9}}>
       <label style={{fontSize:12,color:'#a8b8ca'}}>Research brief (30–3,000 characters)
-        <textarea value={brief} onChange={e=>setBrief(e.target.value)} rows={3} maxLength={3000} placeholder="Describe the hypothesis, market regime, constraints and what evidence should be evaluated…" style={{...inputStyle,marginTop:5,resize:'vertical'}}/>
+        <textarea value={brief} onChange={e=>setBrief(e.target.value)} rows={3} maxLength={3000} placeholder="Describe the hypothesis, market regime, constraints and evidence. Generated strategy names must match built-in strategies…" style={{...inputStyle,marginTop:5,resize:'vertical'}}/>
       </label>
       <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:9}}>
         <label style={{fontSize:12,color:'#a8b8ca'}}>Symbol<select value={symbol} onChange={e=>setSymbol(e.target.value)} style={{...inputStyle,marginTop:5}}><option>BTC/USD</option><option>ETH/USD</option><option>SOL/USD</option></select></label>
@@ -84,7 +84,7 @@ export function ResearchPanel({ online, role, userId }: ResearchPanelProps) {
         <textarea value={evidence} onChange={e=>setEvidence(e.target.value)} rows={2} placeholder="https://example.com/research-source" style={{...inputStyle,marginTop:5,resize:'vertical'}}/>
       </label>
       <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}>
-        <small style={{color:'#8293a9'}}>Provider must be configured by the operator. Account-scoped daily and concurrent generation budgets are enforced.</small>
+        <small style={{color:'#8293a9'}}>Provider must be configured by the operator. Only built-in strategies are deployable; proposed parameters are research metadata, not runtime strategy configuration. Account budgets are enforced.</small>
         <button disabled={!online||busy||brief.trim().length<30} onClick={()=>void generate()} style={{...buttonStyle,background:'#1e6b5c',borderColor:'#328b77',opacity:!online||busy||brief.trim().length<30?0.55:1}}>{busy?'Working…':'Generate proposal'}</button>
       </div>
     </div>}
