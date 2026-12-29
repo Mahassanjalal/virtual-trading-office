@@ -18,7 +18,7 @@ describe('ResearchService',()=>{
       statements.push(sql);
       if(sql.includes('SELECT COUNT(*) FILTER')) return {rows:[{daily_count:'0',in_flight_count:'0'}]};
       if(sql.includes('INSERT INTO vto_strategy_proposals')) return {rows:[{
-        proposal_id:'proposal-1',strategy_name:'Conservative trend',symbol:'BTC/USD',timeframe:'1h',
+        proposal_id:'proposal-1',strategy_name:'Trend following',symbol:'BTC/USD',timeframe:'1h',
         parameters:{lookback:20},thesis:'A testable trend hypothesis requiring independent evaluation.',
         evidence:['https://example.com/source'],risk_assessment:{maxRiskUsd:100},status:'PROPOSED',
         created_by:'researcher-1',reviewed_by:null,reviewed_at:null,created_at:new Date(),updated_at:new Date(),
@@ -31,7 +31,7 @@ describe('ResearchService',()=>{
     } as unknown as PersistenceService;
     const generation={
       generate:async()=>({
-        draft:{strategyName:'Conservative trend',thesis:'A testable trend hypothesis requiring independent evaluation.',
+        draft:{strategyName:'Trend following',thesis:'A testable trend hypothesis requiring independent evaluation.',
           parameters:{lookback:20},riskAssessment:{maxRiskUsd:100},evidenceIndices:[0]},
         provider:'openai-compatible' as const,model:'gpt-4.1-mini',promptVersion:'research-proposal-v1' as const,
         inputTokens:120,outputTokens:80,estimatedCostUsd:0.0001,
@@ -95,7 +95,7 @@ describe('ResearchService',()=>{
   it('creates the paused paper agent and marks proposal deployed in one transaction',async()=>{
     const statements:string[]=[];
     const proposalRow={
-      proposal_id:'proposal-2',strategy_name:'Reviewed trend',symbol:'BTC/USD',timeframe:'1h',
+      proposal_id:'proposal-2',strategy_name:'Trend following',symbol:'BTC/USD',timeframe:'1h',
       parameters:{lookback:20},thesis:'A reviewed strategy proposal with a cautious testable thesis.',
       evidence:[],risk_assessment:{maxRiskUsd:100},status:'DEPLOYED',created_by:'creator',
       reviewed_by:'reviewer',reviewed_at:new Date(),deployment_mode:'PAPER',
@@ -103,8 +103,8 @@ describe('ResearchService',()=>{
     };
     const query=async(sql:string)=>{
       statements.push(sql);
-      if(sql.includes('SELECT proposal_id,status,reviewed_by,strategy_name,symbol'))return {rows:[{proposal_id:'proposal-2',status:'APPROVED',reviewed_by:'reviewer',strategy_name:'Reviewed trend',symbol:'BTC/USD'}]};
-      if(sql.includes('INSERT INTO vto_agents'))return {rows:[{agent_id:'agent-123',name:'Reviewed trend',symbol:'BTC/USD',strategy:'Reviewed trend',status:'PAUSED',risk_budget_usd:'250',created_at:new Date(),updated_at:new Date()}]};
+      if(sql.includes('SELECT proposal_id,status,reviewed_by,strategy_name,symbol'))return {rows:[{proposal_id:'proposal-2',status:'APPROVED',reviewed_by:'reviewer',strategy_name:'Trend following',symbol:'BTC/USD'}]};
+      if(sql.includes('INSERT INTO vto_agents'))return {rows:[{agent_id:'agent-123',name:'Trend following',symbol:'BTC/USD',strategy:'Trend following',status:'PAUSED',risk_budget_usd:'250',created_at:new Date(),updated_at:new Date()}]};
       if(sql.includes("UPDATE vto_strategy_proposals SET status='DEPLOYED'"))return {rows:[proposalRow]};
       return {rows:[]};
     };
@@ -121,7 +121,7 @@ describe('ResearchService',()=>{
     const statements:string[]=[];
     const query=async(sql:string)=>{
       statements.push(sql);
-      if(sql.includes('SELECT proposal_id,status,reviewed_by,strategy_name,symbol'))return {rows:[{proposal_id:'proposal-3',status:'APPROVED',reviewed_by:'reviewer',strategy_name:'Reviewed trend',symbol:'BTC/USD'}]};
+      if(sql.includes('SELECT proposal_id,status,reviewed_by,strategy_name,symbol'))return {rows:[{proposal_id:'proposal-3',status:'APPROVED',reviewed_by:'reviewer',strategy_name:'Trend following',symbol:'BTC/USD'}]};
       if(sql.includes('INSERT INTO vto_agents'))throw new Error('agent insert failed');
       return {rows:[]};
     };
