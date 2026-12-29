@@ -28,6 +28,7 @@ export interface ApiPaperOrder {
  status:ApiOrderStatus;mode:'PAPER';notionalUsd:number;feesUsd:number;fillPrice:number|null;filledQuantity?:number;
  risk:{approved:boolean;reasons:string[];checkedAt:string};createdAt:string;
 }
+export interface ApiAccountMember{userId:string;email:string;role:'OWNER'|'ADMIN'|'OPERATOR'|'RESEARCHER'|'VIEWER';isActive:boolean;}
 export interface ApiStrategyConfigRevision{configVersion:number;strategyParameters:Record<string,number>;riskBudgetUsd:number;changedByUserId?:string;createdAt:string;}
 export interface ApiResearchProposal {
  proposalId:string;strategyName:string;symbol:string;timeframe:string;
@@ -44,6 +45,10 @@ export interface ApiSession{accessToken:string;tokenType:'Bearer';expiresAt:stri
 export const vtoApi={
  login:async(email:string,password:string,accountId?:string)=>{const session=await postJson<ApiSession>('/auth/login',{email,password,...(accountId?{accountId}:{})});writeToken(session.accessToken);try{sessionStorage.setItem('vto_account_id',session.user.accountId);sessionStorage.setItem('vto_role',session.user.role);sessionStorage.setItem('vto_user_id',session.user.userId);}catch{}return session;},
  createPaperAccount:()=>post<{accountId:string;mode:'PAPER';currency:'USD';startingCash:number}>('/auth/accounts'),
+ accountMembers:()=>get<ApiAccountMember[]>('/auth/members'),
+ createUser:(input:{email:string;password:string;role:ApiAccountMember['role']})=>postJson<ApiAccountMember>('/auth/users',input),
+ addAccountMember:(input:{email:string;role:ApiAccountMember['role']})=>postJson<ApiAccountMember>('/auth/members',input),
+ removeAccountMember:(userId:string)=>fetch(API_BASE+'/auth/members/'+encodeURIComponent(userId),{method:'DELETE',headers:authHeaders()}).then(async response=>{if(!response.ok)throw await responseError(response);return response.json() as Promise<{removed:true;userId:string;accountId:string}>;}),
  clearSession:()=>{writeToken(null);clearStoredSession();},
  logout:async()=>{try{await post<{success:boolean}>('/auth/logout');}finally{clearStoredSession();}},
  health:()=>get<ApiHealth>('/health'),riskStatus:()=>get<ApiRiskStatus>('/risk/status'),killSwitch:()=>post<{active:true;message:string}>('/risk/kill-switch'),resume:()=>post<{active:false;message:string}>('/risk/resume'),
