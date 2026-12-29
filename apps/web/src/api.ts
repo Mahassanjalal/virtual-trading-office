@@ -28,7 +28,9 @@ export interface ApiPaperOrder {
  status:ApiOrderStatus;mode:'PAPER';notionalUsd:number;feesUsd:number;fillPrice:number|null;filledQuantity?:number;
  risk:{approved:boolean;reasons:string[];checkedAt:string};createdAt:string;
 }
-export type ApiRole='OWNER'|'ADMIN'|'OPERATOR'|'RESEARCHER'|'VIEWER';\nexport interface ApiAccountMember{userId:string;email:string;role:ApiRole;isActive:boolean;}\nexport interface ApiMembershipMutation{userId:string;email:string;role:ApiRole;accountId:string;}
+export type ApiRole='OWNER'|'ADMIN'|'OPERATOR'|'RESEARCHER'|'VIEWER';
+export interface ApiAccountMember{userId:string;email:string;role:ApiRole;isActive:boolean;}
+export interface ApiMembershipMutation{userId:string;email:string;role:ApiRole;accountId:string;}
 export interface ApiStrategyConfigRevision{configVersion:number;strategyParameters:Record<string,number>;riskBudgetUsd:number;changedByUserId?:string;createdAt:string;}
 export interface ApiResearchProposal {
  proposalId:string;strategyName:string;symbol:string;timeframe:string;
