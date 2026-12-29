@@ -154,7 +154,7 @@ export class AutomationService implements OnModuleDestroy {
     const accountId = runner.accountId;
     if (!runner.running) return;
     const history = this.market.getHistory(agent.symbol,100).map(tick => tick.price);
-    const signal = evaluateStrategy(agent.strategy,history);
+    const signal = evaluateStrategy(agent.strategy,history,agent.strategyParameters);
     if (signal.action === 'HOLD') return;
     runner.signals += 1;
     const held = this.office.heldQuantity(agent.symbol,agent.id,accountId);
