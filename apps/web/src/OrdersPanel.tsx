@@ -13,7 +13,7 @@ export function OrdersPanel({online,role}:{online:boolean;role:string}) {
  const [orderType,setOrderType]=useState<'MARKET'|'LIMIT'>('MARKET');
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState<string|null>(null);
- const [notice,setNotice]=useState<string|null>(null);
+ const [notice,setNotice]=useState<string|null>(null);\n const [fillValues,setFillValues]=useState<Record<string,{quantity:string;price:string}>>({});
  const canTrade=['OWNER','ADMIN','OPERATOR'].includes(role);
  const refresh=useCallback(async()=>{if(!online)return;try{setOrders(await vtoApi.orders());}catch(e){setError(e instanceof Error?e.message:'Unable to load account orders.');}},[online]);
  useEffect(()=>{void refresh();},[refresh]);
@@ -36,7 +36,7 @@ export function OrdersPanel({online,role}:{online:boolean;role:string}) {
   catch(e){setError(e instanceof Error?e.message:'Order cancellation failed.');}
   finally{setBusy(false);}
  }
- async function fill(order:ApiPaperOrder,quantity:number,referencePrice:number){
+ function fillValue(order:ApiPaperOrder,remaining:number){return fillValues[order.id]??{quantity:String(remaining),price:String(order.proposal.limitPrice)};}\n function updateFillValue(orderId:string,fieldName:'quantity'|'price',value:string){setFillValues(current=>({...current,[orderId]:{...current[orderId],quantity:current[orderId]?.quantity??'',price:current[orderId]?.price??'', [fieldName]:value}}));}\n async function fill(order:ApiPaperOrder,quantity:number,referencePrice:number){
   setBusy(true);setError(null);setNotice(null);
   try{const updated=await vtoApi.fillOrder(order.id,{quantity,referencePrice});setNotice(`Simulated fill recorded; order is ${updated.status.toLowerCase()}.`);await refresh();}
   catch(e){setError(e instanceof Error?e.message:'Paper fill failed.');}
@@ -79,9 +79,9 @@ export function OrdersPanel({online,role}:{online:boolean;role:string}) {
      <div style={{fontSize:11,color:'#91a5bd'}}>Simulated notional ${order.notionalUsd.toFixed(2)} · Fees ${order.feesUsd.toFixed(2)} · Fill price {order.fillPrice===null?'—':'$'+order.fillPrice.toFixed(2)}</div>
      {order.status==='REJECTED'&&order.risk.reasons.length>0&&<small style={{color:'#fb7185'}}>Risk: {order.risk.reasons.join(', ')}</small>}
      {open&&canTrade&&<div style={{display:'flex',gap:8,alignItems:'end',flexWrap:'wrap'}}>
-      <label style={{fontSize:11,color:'#a8b8ca',flex:'1 1 100px'}}>Fill qty<input aria-label={'Fill quantity for '+order.id} type="number" min="0.000001" max={remaining} step="0.000001" defaultValue={remaining} style={{...field,marginTop:4}} id={'fill-qty-'+order.id}/></label>
-      <label style={{fontSize:11,color:'#a8b8ca',flex:'1 1 100px'}}>Market reference<input aria-label={'Fill reference price for '+order.id} type="number" min="0.01" step="0.01" defaultValue={defaultFillPrice} style={{...field,marginTop:4}} id={'fill-price-'+order.id}/></label>
-      <button disabled={busy} onClick={()=>{const qty=document.getElementById('fill-qty-'+order.id) as HTMLInputElement|null;const price=document.getElementById('fill-price-'+order.id) as HTMLInputElement|null;if(qty&&price)void fill(order,Number(qty.value),Number(price.value));}} style={button}>Record simulated fill</button>
+      <label style={{fontSize:11,color:'#a8b8ca',flex:'1 1 100px'}}>Fill qty<input aria-label={'Fill quantity for '+order.id} type="number" min="0.000001" max={remaining} step="0.000001" value={fillValue(order,remaining).quantity} onChange={e=>updateFillValue(order.id,'quantity',e.target.value)} style={{...field,marginTop:4}}/></label>
+      <label style={{fontSize:11,color:'#a8b8ca',flex:'1 1 100px'}}>Market reference<input aria-label={'Fill reference price for '+order.id} type="number" min="0.01" step="0.01" value={fillValue(order,remaining).price} onChange={e=>updateFillValue(order.id,'price',e.target.value)} style={{...field,marginTop:4}}/></label>
+      <button disabled={busy} onClick={()=>void fill(order,Number(fillValue(order,remaining).quantity),Number(fillValue(order,remaining).price))} style={button}>Record simulated fill</button>
       <button disabled={busy} onClick={()=>void cancel(order)} style={{...button,color:'#fb7185'}}>Cancel</button>
      </div>}
     </article>;
