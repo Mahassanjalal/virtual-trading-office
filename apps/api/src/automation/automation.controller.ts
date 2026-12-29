@@ -14,5 +14,5 @@ export class AutomationController {
   @Roles('OWNER', 'ADMIN', 'OPERATOR')
   @Post('start') async start(@Req() request: AuthRequest): Promise<AutomationStatus> { try { return await this.automation.start(request.user.accountId); } catch (error) { throw new ConflictException(error instanceof Error ? error.message : 'Cannot start automation'); } }
   @Roles('OWNER', 'ADMIN', 'OPERATOR')
-  @Post('stop') stop(@Req() request: AuthRequest): AutomationStatus { return this.automation.stop(request.user.accountId); }
+  @Post('stop') async stop(@Req() request: AuthRequest): Promise<AutomationStatus> { return this.automation.stopAndWait(request.user.accountId); }
 }
