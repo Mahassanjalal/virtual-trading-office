@@ -18,6 +18,13 @@ export class OfficeController {
     const user=(request as Request & {user:AuthenticatedUser}).user;
     return this.office.listEvents(user.accountId);
   }
+  @Get('risk/status')
+  async riskStatus(@Req() request: Request): Promise<{active:boolean;mode:'PAPER';accountId:string}> {
+    const user=(request as Request & {user:AuthenticatedUser}).user;
+    await this.office.refreshAccount(user.accountId);
+    return {active:this.office.isKillSwitchActive(user.accountId),mode:'PAPER',accountId:user.accountId};
+  }
+
   @Roles('OWNER', 'ADMIN', 'OPERATOR', 'RESEARCHER', 'VIEWER')
   @Post('risk/kill-switch') async killSwitch(@Req() request: Request): Promise<{ active: true; message: string }> {
     const user=(request as Request & {user:AuthenticatedUser}).user;
