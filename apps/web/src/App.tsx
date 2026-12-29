@@ -72,6 +72,7 @@ export default function App(){
  const [authError,setAuthError]=useState<string|null>(null);
  const [authLoading,setAuthLoading]=useState(false);
  useEffect(()=>{
+  if(!authToken)return;
   let mounted=true;
   const refresh=async()=>{try{
    const [risk,agents,account,events,quotes,runner]=await Promise.all([vtoApi.riskStatus(),vtoApi.agents(),vtoApi.portfolio(),vtoApi.events(),vtoApi.market(),vtoApi.automation()]);
