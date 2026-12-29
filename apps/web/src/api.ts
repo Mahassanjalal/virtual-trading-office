@@ -47,7 +47,7 @@ export const vtoApi={
  clearSession:()=>{writeToken(null);clearStoredSession();},
  logout:async()=>{try{await post<{success:boolean}>('/auth/logout');}finally{clearStoredSession();}},
  health:()=>get<ApiHealth>('/health'),riskStatus:()=>get<ApiRiskStatus>('/risk/status'),killSwitch:()=>post<{active:true;message:string}>('/risk/kill-switch'),resume:()=>post<{active:false;message:string}>('/risk/resume'),
- agents:()=>get<ApiAgent[]>('/agents'),portfolio:()=>get<ApiPortfolio>('/portfolio'),events:()=>get<ApiEvent[]>('/events'),orders:()=>get<ApiPaperOrder[]>('/orders'),market:()=>get<ApiMarketSnapshot>('/market'),
+ agents:()=>get<ApiAgent[]>('/agents'),\n createAgent:(input:{name:string;symbol:string;strategy:string;strategyParameters?:Record<string,number>;riskBudgetUsd?:number})=>postJson<ApiAgent>('/agents',input),portfolio:()=>get<ApiPortfolio>('/portfolio'),events:()=>get<ApiEvent[]>('/events'),orders:()=>get<ApiPaperOrder[]>('/orders'),market:()=>get<ApiMarketSnapshot>('/market'),
  marketHistory:(symbol:string,limit=120)=>get<ApiMarketTick[]>('/market/'+symbol.replace('/','-')+'/history?limit='+limit),
  marketCandles:(symbol:string,timeframe:string,limit=500)=>get<{symbol:string;timeframe:string;candles:ApiMarketCandle[];updatedAt:string}>('/market/candles/provider?symbol='+encodeURIComponent(symbol)+'&timeframe='+encodeURIComponent(timeframe)+'&limit='+limit),
  automation:()=>get<ApiAutomationStatus>('/automation/status'),startAutomation:()=>post<ApiAutomationStatus>('/automation/start'),stopAutomation:()=>post<ApiAutomationStatus>('/automation/stop'),
