@@ -69,6 +69,15 @@ This plan is a functional audit, not a claim that all workflows currently pass. 
 - [ ] Backup/restore, logs/alerts and operational recovery are demonstrated on a clean environment.
 - [ ] Build, typecheck, lint, unit and PostgreSQL integration tests pass on the final release commit; no claim of 100% correctness without this run.
 
+## Implementation progress (2026-12-29)
+
+- [x] Extend the deterministic risk decision contract with explicit reason codes for stale data, malformed risk snapshots, symbol/portfolio/agent exposure, drawdown, order-rate and repeated execution-error breakers.
+- [x] Add optional risk-context inputs and deterministic unit coverage for boundary rejection. **These new optional dimensions are not yet populated from persisted account policy/runtime snapshots; this is domain-engine groundwork, not end-to-end enforcement.**
+- [x] Add a pure, independent paper-ledger reconciliation evaluator and tests for order/fill quantity, order fees/status, cash-ledger and position-quantity consistency, plus invalid numeric state.
+- [ ] Wire reconciliation evaluator to PostgreSQL normalized order/fill/ledger/balance/position records and expose an account-scoped report; make readiness/trading fail closed on critical drift.
+- [ ] Persist and load validated risk policies; populate the extended risk context from locked database state and re-evaluate inside submit/fill transactions.
+- [ ] Add transaction-level invariant checks and deterministic race/failure-injection tests for kill switch, fill/cancel, stop/in-flight cycle and concurrent requests.
+
 ## Immediate next implementation batch
 
-Start with P0. Add a database-backed reconciliation report and invariant tests first, then use those invariants as guardrails while expanding risk checks and adding order/automation race tests. Keep changes feature-wise and on this draft PR; do not merge or enable real-money execution as part of MVP completion.
+Wire the pure reconciliation evaluator to normalized PostgreSQL records first, then make the transaction boundary enforce risk policy from authoritative locked account state. Follow with deterministic race/failure tests and recovery checks. Keep changes feature-wise and on this draft PR; do not merge or enable real-money execution as part of MVP completion.
