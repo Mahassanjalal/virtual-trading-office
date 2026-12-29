@@ -3,7 +3,6 @@ import { randomUUID } from 'node:crypto';
 import { PersistenceService } from '../persistence/persistence.service';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import type { CreateStrategyProposalDto } from './research.dto';
-import { AgentsService } from '../agents/agents.service';
 import type { PoolClient } from 'pg';
 import { ResearchGenerationProvider, ResearchProviderError } from './research-generation.provider';
 import type { GenerateStrategyProposalDto } from './generate-strategy-proposal.dto';
@@ -30,7 +29,7 @@ export interface StrategyProposal {
 
 @Injectable()
 export class ResearchService {
-  constructor(private readonly persistence: PersistenceService, private readonly agents: AgentsService, private readonly generation: ResearchGenerationProvider) {}
+  constructor(private readonly persistence: PersistenceService, private readonly generation: ResearchGenerationProvider) {}
 
   private ensureDatabase(): void {
     if (!this.persistence.isEnabled()) throw new BadRequestException('Research governance requires PostgreSQL-backed proposal and audit storage.');
@@ -222,7 +221,9 @@ export class ResearchService {
 
   async deployPaper(user: AuthenticatedUser, proposalId: string) {
     this.ensureDatabase();
-    const deployed = await this.persistence.transaction(async client => {
+    // Proposal state transition and PAUSED agent creation are one DB transaction:
+    // a failed agent insert must not leave an irrecoverably DEPLOYED proposal.
+    return this.persistence.transaction(async client => {
       const selected = await client.query<any>(
         'SELECT proposal_id,status,reviewed_by,strategy_name,symbol FROM vto_strategy_proposals WHERE account_id=$1 AND proposal_id=$2 FOR UPDATE',
         [user.accountId,proposalId],
@@ -230,6 +231,15 @@ export class ResearchService {
       const proposal = selected.rows[0];
       if (!proposal) throw new NotFoundException('Strategy proposal not found.');
       if (proposal.status !== 'APPROVED' || !proposal.reviewed_by) throw new ConflictException('Only independently approved proposals can be deployed.');
+
+      const agentId = `agent-${randomUUID()}`;
+      const agentName = proposal.strategy_name.slice(0,80);
+      const agentResult = await client.query<any>(
+        `INSERT INTO vto_agents(agent_id,account_id,name,symbol,strategy,status,risk_budget_usd,created_at,updated_at)
+         VALUES($1,$2,$3,$4,$5,'PAUSED',250,NOW(),NOW())
+         RETURNING agent_id,name,symbol,strategy,status,risk_budget_usd::text,created_at,updated_at`,
+        [agentId,user.accountId,agentName,proposal.symbol,proposal.strategy_name],
+      );
       const result = await client.query<any>(
         `UPDATE vto_strategy_proposals SET status='DEPLOYED',deployment_mode='PAPER',updated_at=NOW()
          WHERE account_id=$1 AND proposal_id=$2
@@ -237,11 +247,16 @@ export class ResearchService {
           created_by,reviewed_by,reviewed_at,deployment_mode,created_at,updated_at`,
         [user.accountId,proposalId],
       );
-      await audit(client,user,'RESEARCH_PROPOSAL_DEPLOYED_PAPER','STRATEGY_PROPOSAL',proposalId,{mode:'PAPER'});
-      return { proposal: mapProposal(result.rows[0]), strategyName: selected.rows[0].strategy_name, symbol: selected.rows[0].symbol };
+      await audit(client,user,'RESEARCH_PROPOSAL_DEPLOYED_PAPER','STRATEGY_PROPOSAL',proposalId,
+        {mode:'PAPER',agentId,agentStatus:'PAUSED'});
+      const row=agentResult.rows[0];
+      const paperAgent={
+        id:row.agent_id,name:row.name,symbol:row.symbol,strategy:row.strategy,status:row.status,
+        riskBudgetUsd:Number(row.risk_budget_usd),createdAt:new Date(row.created_at).toISOString(),
+        updatedAt:new Date(row.updated_at).toISOString(),
+      };
+      return { ...mapProposal(result.rows[0]),paperAgent,activationRequired:true };
     });
-    const paperAgent = await this.agents.create({ name: deployed.strategyName.slice(0,80), symbol: deployed.symbol, strategy: deployed.strategyName, riskBudgetUsd: 250 }, user.accountId);
-    return { ...deployed.proposal, paperAgent, activationRequired: true };
   }
 }
 
