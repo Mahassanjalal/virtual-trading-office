@@ -29,6 +29,13 @@ describe('agent strategy configuration',()=>{
     expect(updated.riskBudgetUsd).toBe(350);
     expect(updated.strategyConfigVersion).toBe(2);
   });
+  it('requires an agent to be paused before a config revision can be applied',async()=>{
+    const service=setup();
+    await service.onModuleInit();
+    const agent=await service.create({name:'Active config guard',symbol:'BTC/USD',strategy:'Breakout'});
+    await service.setStatus(agent.id,'ACTIVE');
+    await expect(service.updateConfig(agent.id,{strategyParameters:{breakoutLookback:9}})).rejects.toThrow(/Pause or stop the agent/);
+  });
   it('rejects parameter keys that do not belong to the selected strategy',async()=>{
     const service=setup();
     await service.onModuleInit();
