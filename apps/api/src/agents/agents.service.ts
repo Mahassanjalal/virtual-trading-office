@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException, OnModuleInit } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { AgentStatus, CreateAgentInput, TradingAgent } from '@vto/contracts';
-import { PAPER_SYMBOL_ALLOWLIST } from '@vto/trading-domain';
+import { PAPER_SYMBOL_ALLOWLIST, validateStrategyParameters } from '@vto/trading-domain';
 import { PersistenceService } from '../persistence/persistence.service';
 import { AgentsRepository } from './agents.repository';
 
@@ -34,7 +34,7 @@ export class AgentsService implements OnModuleInit {
       return;
     }
     const saved = await this.persistence.load<TradingAgent[]>('agents.registry');
-    if (saved?.length) { this.agents.clear(); saved.forEach(agent => this.agents.set(agent.id, agent)); }
+    if (saved?.length) { this.agents.clear(); saved.forEach(agent => this.agents.set(agent.id, { ...agent, strategyParameters: validateStrategyParameters(agent.strategy,agent.strategyParameters), strategyConfigVersion: agent.strategyConfigVersion ?? 1 })); }
     else await this.persist();
   }
 
