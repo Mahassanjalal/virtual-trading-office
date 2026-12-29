@@ -10,7 +10,7 @@ A private, safety-first trading workstation prototype with a 3D virtual office, 
 - Public Binance BTC/USD, ETH/USD and SOL/USD quote polling with provider health and stale-feed detection.
 - Binance historical OHLC ingestion for 1m, 5m, 15m, 1h, 4h and 1d candles.
 - Exchange OHLC candlestick chart and Socket.IO live tick updates with automatic browser reconnection and REST fallback.
-- Deterministic EMA, momentum, RSI/mean-reversion, breakout and volatility strategies with validated per-agent parameters, audited immutable config revisions, editor/history UI and shared automation/backtest evaluator; paper runner requires explicit operator start.
+- Deterministic EMA, momentum, RSI/mean-reversion, breakout and volatility strategies with validated per-agent parameters, audited immutable config revisions, agent creation/config editor/history UI and shared automation/backtest evaluator; paper runner requires explicit operator start.
 - Long-only paper orders with allowlists, notional/order/loss checks, idempotency, fees, fixed spread and slippage.
 - PostgreSQL transactions for paper orders, fills, cash balances, ledger entries and positions, with account-row locking and account-scoped idempotency.
 - Account-keyed portfolio, position, fee, P&L, order-count, event and kill-switch state; account snapshots refresh from PostgreSQL before risk decisions and automation cycles.
