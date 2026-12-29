@@ -28,7 +28,8 @@ export interface ApiPaperOrder {
  status:ApiOrderStatus;mode:'PAPER';notionalUsd:number;feesUsd:number;fillPrice:number|null;filledQuantity?:number;
  risk:{approved:boolean;reasons:string[];checkedAt:string};createdAt:string;
 }
-export interface ApiStrategyConfigRevision{configVersion:number;strategyParameters:Record<string,number>;riskBudgetUsd:number;changedByUserId?:string;createdAt:string;}\nexport interface ApiResearchProposal {
+export interface ApiStrategyConfigRevision{configVersion:number;strategyParameters:Record<string,number>;riskBudgetUsd:number;changedByUserId?:string;createdAt:string;}
+export interface ApiResearchProposal {
  proposalId:string;strategyName:string;symbol:string;timeframe:string;
  parameters:Record<string,number|string|boolean>;thesis:string;evidence:string[];
  riskAssessment:Record<string,number|string|boolean>;
@@ -58,5 +59,7 @@ export const vtoApi={
  submitOrder:(input:{symbol:string;side:'BUY'|'SELL';quantity:number;limitPrice:number;idempotencyKey:string;orderType:'MARKET'|'LIMIT';timeInForce:'IOC'|'GTC'})=>postJson<ApiPaperOrder>('/orders',input),
  cancelOrder:(id:string,reason='Cancelled from paper workstation')=>postJson<ApiPaperOrder>('/orders/'+encodeURIComponent(id)+'/cancel',{reason}),
  fillOrder:(id:string,input:{quantity:number;referencePrice:number})=>postJson<ApiPaperOrder>('/orders/'+encodeURIComponent(id)+'/fills',input),
- setAgentStatus:(id:string,status:ApiAgent['status'])=>patch<ApiAgent>('/agents/'+id+'/status',{status}),\n updateAgentConfig:(id:string,input:{strategyParameters?:Record<string,number>;riskBudgetUsd?:number})=>patch<ApiAgent>('/agents/'+encodeURIComponent(id)+'/config',input),\n agentConfigHistory:(id:string)=>get<ApiStrategyConfigRevision[]>('/agents/'+encodeURIComponent(id)+'/config/history'),
+ setAgentStatus:(id:string,status:ApiAgent['status'])=>patch<ApiAgent>('/agents/'+id+'/status',{status}),
+ updateAgentConfig:(id:string,input:{strategyParameters?:Record<string,number>;riskBudgetUsd?:number})=>patch<ApiAgent>('/agents/'+encodeURIComponent(id)+'/config',input),
+ agentConfigHistory:(id:string)=>get<ApiStrategyConfigRevision[]>('/agents/'+encodeURIComponent(id)+'/config/history'),
 };
