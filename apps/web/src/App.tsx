@@ -71,7 +71,7 @@ export default function App(){
  useEffect(()=>{
   let mounted=true;
   const refresh=async()=>{try{
-   const [health,risk,agents,account,events,quotes,runner]=await Promise.all([vtoApi.health(),vtoApi.riskStatus(),vtoApi.agents(),vtoApi.portfolio(),vtoApi.events(),vtoApi.market(),vtoApi.automation()]);
+   const [risk,agents,account,events,quotes,runner]=await Promise.all([vtoApi.riskStatus(),vtoApi.agents(),vtoApi.portfolio(),vtoApi.events(),vtoApi.market(),vtoApi.automation()]);
    if(!mounted)return;
    setApiRisk(risk);setPortfolio(account);setApiEvents(events);setMarket(quotes);setAutomation(runner);setTraders(agents.map(mapAgent));setApiOnline(true);
   }catch{if(mounted)setApiOnline(false);}};
