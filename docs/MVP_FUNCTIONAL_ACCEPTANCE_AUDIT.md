@@ -1,0 +1,57 @@
+# MVP Functional Acceptance Audit
+
+**Scope:** feature-by-feature readiness review of the Virtual Trading Office MVP against `docs/PROJECT_PLAN.md`, `docs/PRODUCT_REQUIREMENTS.md`, `docs/ARCHITECTURE.md` and `docs/TRADING_SAFETY.md`.
+
+**Boundary:** paper trading only. No broker adapter, credentials, live order path or real-money execution. `LIVE_TRADING_ENABLED=false` remains mandatory.
+
+## MVP definition of done
+
+The MVP is complete only when the following critical journeys pass end-to-end on a clean local setup with PostgreSQL:
+
+1. **Bootstrap and sign-in:** first owner is safely provisioned, password/session authentication works, expired/revoked sessions return to sign-in, role checks are enforced, and account selection never leaks data.
+2. **Market data:** public provider and simulated fallback are clearly distinguished; provider errors, stale quotes, timestamp/order validation and recovery are visible; automation refuses stale or unavailable prices.
+3. **Agent lifecycle:** owner/operator can create, inspect, pause, resume and stop an agent; strategy and risk configuration are validated, persisted, versioned and audited; status survives restart.
+4. **Signal-to-order:** deterministic strategy signal includes reason and config version; risk engine independently approves/rejects; duplicate requests are idempotent; order/fill/rejection and audit events are linked.
+5. **Paper execution/accounting:** market and resting orders support partial fills, cancel, reject and reconciliation; buy/sell reservations prevent overcommit; cash, fees, average entry, realized/unrealized P&L, equity and positions reconcile from normalized records after restart and under concurrency.
+6. **Risk controls:** per-order, per-agent, per-symbol, account-wide exposure, daily loss/drawdown, order-rate, stale-data and error breakers are enforced in the backend; account/global kill switch is atomic, persistent, cancels open orders and prevents all further fills/orders until explicit resume.
+7. **Automation:** operator start is required; restart leaves it stopped; runner is single-instance per account; stop/kill-switch/stale-data/error handling prevents late orders from in-flight cycles.
+8. **Portfolio and journal:** every displayed metric is API/database-backed, account scoped and reconciled; rejected orders explain why; event and audit history are queryable and paginated.
+9. **Backtesting:** same versioned strategy/config as paper runner, deterministic replay, chronological no-lookahead fills, realistic costs, benchmark and out-of-sample folds; assumptions and limitations are explicit.
+10. **Research governance:** AI/human drafts remain inert; evidence is retrieved/verified or marked unverified; approval is independent; approved strategy/config is backtested and risk-validated before deployment; deploy creates a paused agent; separate operator activation/start required.
+11. **Frontend integrity:** no fabricated balances/P&L/orders/events when authenticated API is offline; loading, empty, stale, error and expired-session states are distinct; dangerous controls are disabled when server state is unavailable; 3D scene has accessible 2D/list fallback.
+12. **Local operation:** documented install, migrations, bootstrap, provider selection, health/readiness, backup/restore, shutdown and recovery work on a clean machine; secrets never ship to browser or logs.
+
+## Current coverage
+
+| Feature area | Current implementation | MVP status / gap |
+|---|---|---|
+| Workspace / local setup | pnpm, Docker Compose, NestJS, React/Vite/Three.js, PostgreSQL migrations | **Partial:** clean-machine smoke run, migration rollback/recovery and full environment validation need verified acceptance |
+| Office / dashboard | 3D desks, agent labels, metrics, activity feed, panels | **Partial:** fallback/demo values can appear when authenticated API requests fail; 2D accessible fallback and several agent detail metrics are missing |
+| Authentication / RBAC | scrypt, opaque DB sessions, membership-bound account, owner/admin/operator/researcher/viewer roles, login throttling | **Implemented with gaps:** expired session UX, session/account-switch edge cases and concurrent revocation failure-injection need tests |
+| Account isolation | normalized account state, account-scoped queries, membership validation and automation leases | **Implemented with gaps:** stress/failure tests across concurrent API calls and account-specific caches are not exhaustive |
+| Market data | public Binance polling, candles, gap repair, secondary URL, socket fan-out, stale checks | **Partial:** deeper pagination/backfill, deterministic provider contract/failover tests, timestamp/market-hours semantics and user-facing degraded-state UX |
+| Agents / strategies | CRUD basics, status lifecycle, eight built-in deterministic strategy names | **Partial:** editable strategy parameters/config versions are not persisted or used by evaluator; delete/archive, decision trace and agent performance detail incomplete |
+| Risk / kill switch | order cap, daily loss, allowlist, kill switch, persistent account flag and order cancellation | **Partial / critical:** full exposure/drawdown/per-agent caps and breaker coverage from safety policy not complete; race/failure injection needed |
+| Orders / paper execution | immediate simulated fills, GTC/partial lifecycle, cancellation, fee/ledger transactions, account blotter | **Partial:** manual fill API and deterministic 25% liquidity approximation; realistic queue/depth/latency and concurrency cancellation/fill race tests pending |
+| Portfolio / accounting | normalized balance, fill, ledger, position and snapshot refresh | **Partial:** independent reconciliation invariants, mark-to-market edge cases and restart/concurrent stress coverage needed |
+| Automation | operator start/stop, account timers, advisory locks, stale-data and kill-switch stop | **Partial:** in-flight submit vs stop/kill-switch race needs a deterministic test and hard guard at final commit boundary |
+| Backtesting | candle replay, next-candle open, costs, walk-forward, benchmark, saved runs | **Partial:** paper/backtest evaluator and config are not yet guaranteed identical; long-run fixtures, overfit diagnostics and edge-case validation missing |
+| AI research | provider allowlist, schema validation, usage budgets, independent review, paused deployment | **Partial:** evidence URLs are unverified; model eval/red-team and provider failover absent; proposal parameters are metadata only and not deployable engine config |
+| Observability / operations | readiness, basic Prometheus metrics, DB fan-out | **Partial:** structured/redacted logs, tracing, alert routing, SLOs, backup/restore and recovery drills |
+| CI / test suite | build/typecheck/lint/unit and PostgreSQL integration CI | **Partial:** latest CI can establish compile/test status, but critical end-to-end browser journeys and adversarial race/failure tests still required |
+
+## Critical completion sequence
+
+- [ ] Prevent authenticated dashboard from presenting seeded demo balances, agents, events or local kill-switch state when API is disconnected or stale; make expired/revoked session return to login.
+- [ ] Add versioned, typed strategy configurations with bounded parameters, persistence, audit and shared live/backtest evaluator.
+- [ ] Expand risk checks to all required exposure and drawdown dimensions; persist/reconcile breaker state.
+- [ ] Add order lifecycle and automation race/failure-injection tests; make stop/kill-switch linearizable against new submissions/fills.
+- [ ] Add an independent reconciliation command/test suite comparing order fills, ledger, balances and positions; fail readiness on unreconciled invariant violations.
+- [ ] Complete operator journeys in the UI: agent create/config, role/member management, strategy versions, risk settings, provider status, full order history, and audit/decision detail.
+- [ ] Add evidence retrieval/verification and make unverifiable references explicitly labeled before approval; require backtest/risk validation for config activation.
+- [ ] Complete local install/restart/recovery smoke tests and browser-based owner/operator/viewer acceptance tests.
+- [ ] Add structured redacted logs, trace correlation, actionable alert definitions and backup/restore drill.
+
+## Validation rule
+
+A feature marked implemented in README/roadmap is not considered MVP-complete until the backend behavior, persistent state, UI journey, authorization, failure modes and tests are all demonstrated. Keep known limitations visible; do not label the MVP 100% verified without running the clean local acceptance suite.
