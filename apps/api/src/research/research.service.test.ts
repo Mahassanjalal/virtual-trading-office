@@ -61,7 +61,7 @@ describe('ResearchService',()=>{
     const generation={
       generate:async()=>{throw new ResearchProviderError('INVALID_MODEL_JSON','invalid model output');},
     } as unknown as ResearchGenerationProvider;
-    const service=new ResearchService(persistence,{} as AgentsService,generation);
+    const service=new ResearchService(persistence,generation);
     await expect(service.generate(
       {userId:'researcher-1',accountId:'paper-a',email:'researcher@example.com',role:'RESEARCHER'},
       {researchBrief:'Evaluate a cautious trend strategy with conservative risk controls.',
