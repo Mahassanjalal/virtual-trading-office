@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';\nimport { randomUUID } from 'node:crypto';
+import { Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { PersistenceService } from '../persistence/persistence.service';
 import type { AgentStatus, TradingAgent } from '@vto/contracts';
 
