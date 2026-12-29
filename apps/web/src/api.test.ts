@@ -9,7 +9,7 @@ describe('typed office API client', () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => payload });
     vi.stubGlobal('fetch', fetchMock);
     await expect(vtoApi.health()).resolves.toEqual(payload);
-    expect(fetchMock).toHaveBeenCalledWith('http://localhost:3000/api/v1/health', { headers: { Accept: 'application/json' } });
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/health', { headers: { Accept: 'application/json' } });
   });
   it('preserves 401 response details for expired session recovery', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 401, statusText: 'Unauthorized', json: async () => ({ message: 'Session is invalid or expired.' }) }));

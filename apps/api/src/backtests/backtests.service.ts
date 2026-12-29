@@ -32,6 +32,7 @@ export class BacktestsService implements OnModuleInit {
   constructor(private readonly persistence: PersistenceService) {}
 
   async onModuleInit(): Promise<void> {
+    await this.persistence.waitUntilReady?.();
     if (!this.persistence.isEnabled()) {
       const legacy = await this.persistence.load<SavedBacktestRun[]>('backtests.history');
       if (legacy) this.runsByAccount.set('default-paper', legacy);

@@ -4,7 +4,7 @@ import {io} from 'socket.io-client';
 import {vtoApi,type ApiMarketCandle} from './api';
 const SYMBOLS=['BTC/USD','ETH/USD','SOL/USD'];
 const TIMEFRAMES=['1m','5m','15m','1h','4h','1d'];
-const API_BASE=import.meta.env.VITE_API_BASE_URL??'http://localhost:3000/api/v1';
+const API_BASE=import.meta.env.VITE_API_BASE_URL??'/api/v1';
 const SOCKET_BASE=API_BASE.replace(/\/api\/v1\/?$/,'');
 const INTERVAL_MS:Record<string,number>={'1m':60000,'5m':300000,'15m':900000,'1h':3600000,'4h':14400000,'1d':86400000};
 export default function MarketChart(){

@@ -8,6 +8,8 @@
 ## Milestone 1 — 3D Office
 - [x] 3D office, agent desks, avatars, portfolio, activity feed and operator kill switch.
 - [x] Frontend API integration for quotes, portfolio, events, agent controls and runner status.
+- [x] Routed web app with a shared account data provider: AI Trading Floor is the home page; Dashboard, Market, Orders, Agents, Research, Backtests, Team and Risk & Safety are separate pages.
+- [x] Animated 3D floor: agents walk to colleagues to talk, show speech bubbles, react to paper fills/rejections/policy/kill-switch events, typing and idle motion, camera presets (overview, follow, top), wall displays, live floor-talk thread with event tab, 2D fallback view and reduced-motion handling.
 
 ## Milestone 2 — Backend API & market data
 - [x] NestJS API, shared contracts, agent registry, paper-only order submission and risk checks.
@@ -34,8 +36,12 @@
 - [x] Role-gated config patch increments version and atomically stores immutable config history plus audit event; account-scoped history endpoint and dashboard editor/history view are available.
 - [x] Broker-independent internal paper execution adapter; no broker network path or credentials.
 - [x] GTC pending orders, partial/filled/cancelled/rejected states, transactional fill accounting and deterministic partial-liquidity matcher.
-- [x] Database order lifecycle reconciliation across all paper accounts.
-- [ ] Order-book depth/size impact, queue priority, latency simulation and stronger partial-fill/cancel race failure injection.
+- [x] Database order lifecycle reconciliation across all paper accounts and independent account ledger reconciliation (`GET /orders/reconciliation`) with readiness/order fail-closed on drift.
+- [x] Extended deterministic risk context: market freshness, exposure caps, drawdown, rolling order-rate and execution-error breakers.
+- [x] Editable per-account risk policy persisted in PostgreSQL (`vto_account_risk_policies`, `GET/PATCH /risk/policy`), versioned and audited, with an owner/admin policy editor on the Risk & Safety page.
+- [x] Order submit, resting-order submit and pending-order fill transactions re-evaluate the full extended risk context from locked database state (account balance row lock, positions, policy, rolling order window, mark prices) and store the final decision.
+- [x] Deterministic tests for kill-switch vs submit, kill-switch vs fill, fill vs cancel, stop vs in-flight automation cycle, policy changes blocking a fill, and reconciliation fail-closed order submission.
+- [ ] Order-book depth/size impact, queue priority, latency simulation and broader failure injection (membership revocation under load, concurrent sells/reservations, database failover).
 - [x] Multiple concurrent account automation loops within one API process, each with its own runner state, timer and PostgreSQL advisory lease.
 
 ## Milestone 5 — Backtesting and data
@@ -68,4 +74,4 @@
 The application remains a paper-trading simulation. No broker adapter, broker credentials, real-money order route or live execution service is implemented. `LIVE_TRADING_ENABLED=false` is mandatory. Simulated results are not evidence of profitability or future performance.
 
 ## Current status
-The multi-account paper trading, AI research generation, account API outage guard, and configurable strategy evaluator changes are on draft PR #3. Latest prior CI run #232 passed build, typecheck, lint and PostgreSQL 16-backed tests before the functional audit/config changes. CI must rerun against the latest commits; do not consider these newest changes validated until that run succeeds. No PR is merged by this work.
+The multi-account paper trading, AI research generation, account API outage guard, configurable strategy evaluator, extended risk context, editable per-account risk policy, locked-transaction risk re-evaluation on submit and fill, account ledger reconciliation and the routed multi-page web app with the animated AI Trading Floor are complete. On the local PostgreSQL-backed run: typecheck, lint (0 errors, 6 existing `any` warnings in `research.service.ts`), domain tests (23), API tests (69, including PostgreSQL integration) and web tests (3) pass, and the web build succeeds. The app was run with the API, web dev server and embedded PostgreSQL; the admin login, every page, floor talk, start/stop bots, kill switch/resume and policy save were checked in a browser. CI is removed at the owner's request and was not run. Remaining gaps: persisted breaker state across restarts, order-book realism, membership-revocation and more failure-injection tests, agent decision-trace/archive flows, evidence verification, structured logging, tracing and backup/restore drills.

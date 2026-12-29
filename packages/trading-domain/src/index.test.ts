@@ -25,6 +25,15 @@ describe('paper risk gate', () => {
     expect(decision.approved).toBe(false);
     expect(decision.reasons).toEqual(expect.arrayContaining(['SYMBOL_EXPOSURE_LIMIT','PORTFOLIO_EXPOSURE_LIMIT','AGENT_EXPOSURE_LIMIT','DRAWDOWN_LIMIT']));
   });
+  it('applies editable policy limits and fails closed on invalid policy values', () => {
+    const base = { killSwitchActive: false, liveTradingEnabled: false as const, ordersToday: 0, dailyLossUsd: 0 };
+    expect(evaluatePaperOrder(proposal, { ...base, maxOrderNotionalUsd: 40 }).reasons).toContain('ORDER_NOTIONAL_LIMIT');
+    expect(evaluatePaperOrder(proposal, { ...base, maxOrderNotionalUsd: 50 }).approved).toBe(true);
+    expect(evaluatePaperOrder(proposal, { ...base, maxOrdersPerDay: 1, ordersToday: 1 }).reasons).toContain('DAILY_ORDER_LIMIT');
+    expect(evaluatePaperOrder(proposal, { ...base, dailyLossLimitUsd: 10, dailyLossUsd: 10 }).reasons).toContain('DAILY_LOSS_LIMIT');
+    expect(evaluatePaperOrder(proposal, { ...base, maxOrderNotionalUsd: 0 }).reasons).toContain('INVALID_RISK_CONTEXT');
+    expect(evaluatePaperOrder(proposal, { ...base, dailyLossLimitUsd: Number.NaN }).reasons).toContain('INVALID_RISK_CONTEXT');
+  });
   it('enforces rolling order-rate and repeated-execution-error breakers', () => {
     const decision = evaluatePaperOrder(proposal, { killSwitchActive: false, liveTradingEnabled: false, ordersToday: 0, dailyLossUsd: 0,
       ordersInWindow: 10, maxOrdersInWindow: 10, executionErrorsInWindow: 3, maxExecutionErrorsInWindow: 3 });

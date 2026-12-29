@@ -52,6 +52,7 @@ export class OfficeService implements OnModuleInit {
   }
 
   async onModuleInit(): Promise<void> {
+    await this.persistence.waitUntilReady?.();
     const legacy = await this.persistence.load<OfficeLedgerState>('office.ledger');
     if (legacy) this.accountStates.set('default-paper', { ...legacy, startingCash: legacy.startingCash ?? PAPER_STARTING_CASH_USD });
 

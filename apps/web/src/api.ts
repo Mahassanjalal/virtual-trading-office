@@ -1,4 +1,4 @@
-const API_BASE=import.meta.env.VITE_API_BASE_URL??'http://localhost:3000/api/v1';
+const API_BASE=import.meta.env.VITE_API_BASE_URL??'/api/v1';
 export interface ApiAgent{id:string;name:string;symbol:string;strategy:string;strategyParameters:Record<string,number>;strategyConfigVersion:number;status:'ACTIVE'|'WATCHING'|'PAUSED'|'STOPPED';riskBudgetUsd:number;}
 export interface ApiPosition{agentId?:string;symbol:string;quantity:number;averageEntryPrice:number;markPrice:number;marketValueUsd:number;unrealizedPnlUsd:number;}
 export interface ApiPortfolio{mode:'PAPER';currency:'USD';startingCash:number;cash:number;equity:number;realizedPnl:number;unrealizedPnl:number;fees:number;openPositions:number;ordersToday:number;dailyLossLimitUsd:number;positions:ApiPosition[];}
@@ -11,6 +11,9 @@ export interface ApiMarketSnapshot{source:ApiMarketSource;status:'CONNECTING'|'R
 export interface ApiAutomationStatus{running:boolean;mode:'PAPER';marketSource:ApiMarketSource;intervalMs:number;cycles:number;signals:number;ordersSubmitted:number;lastCycleAt?:string;lastError?:string;}
 export interface ApiHealth{status:'ok'|'degraded';mode:'PAPER';liveTradingEnabled:false;killSwitchActive:boolean;uptimeSeconds:number;storage:'IN_MEMORY'|'POSTGRES';}
 export interface ApiRiskStatus{active:boolean;mode:'PAPER';accountId:string;}
+export interface ApiReconciliation{reconciled:boolean;checkedAt:string;issueCount:number;issues:{code:string;subject:string;expected:number|string;actual:number|string}[];}
+export interface ApiRiskPolicy{accountId:string;maxOrderNotionalUsd:number;maxOrdersPerDay:number;dailyLossLimitUsd:number;maxSymbolExposureUsd:number;maxPortfolioExposureUsd:number;maxAgentExposureUsd:number;maxDailyDrawdownPct:number;maxOrdersInWindow:number;orderRateWindowMs:number;maxExecutionErrorsInWindow:number;executionErrorWindowMs:number;version:number;updatedByUserId?:string;updatedAt:string;}
+export type ApiRiskPolicyInput=Omit<ApiRiskPolicy,'accountId'|'version'|'updatedByUserId'|'updatedAt'>;
 const TOKEN_KEY='vto_access_token';
 export class ApiRequestError extends Error{constructor(message:string,readonly status:number){super(message);this.name='ApiRequestError';}}
 function clearStoredSession():void{try{if(typeof sessionStorage!=='undefined'){sessionStorage.removeItem(TOKEN_KEY);sessionStorage.removeItem('vto_account_id');sessionStorage.removeItem('vto_role');sessionStorage.removeItem('vto_user_id');}}catch{/* session storage may be unavailable */}}
@@ -54,6 +57,9 @@ export const vtoApi={
  clearSession:()=>{writeToken(null);clearStoredSession();},
  logout:async()=>{try{await post<{success:boolean}>('/auth/logout');}finally{clearStoredSession();}},
  health:()=>get<ApiHealth>('/health'),riskStatus:()=>get<ApiRiskStatus>('/risk/status'),killSwitch:()=>post<{active:true;message:string}>('/risk/kill-switch'),resume:()=>post<{active:false;message:string}>('/risk/resume'),
+ reconciliation:()=>get<ApiReconciliation>('/orders/reconciliation'),
+ riskPolicy:()=>get<ApiRiskPolicy>('/risk/policy'),
+ updateRiskPolicy:(input:ApiRiskPolicyInput)=>patch<ApiRiskPolicy>('/risk/policy',input),
  agents:()=>get<ApiAgent[]>('/agents'),
  createAgent:(input:{name:string;symbol:string;strategy:string;strategyParameters?:Record<string,number>;riskBudgetUsd?:number})=>postJson<ApiAgent>('/agents',input),portfolio:()=>get<ApiPortfolio>('/portfolio'),events:()=>get<ApiEvent[]>('/events'),orders:()=>get<ApiPaperOrder[]>('/orders'),market:()=>get<ApiMarketSnapshot>('/market'),
  marketHistory:(symbol:string,limit=120)=>get<ApiMarketTick[]>('/market/'+symbol.replace('/','-')+'/history?limit='+limit),

@@ -12,6 +12,7 @@ type AuthRequest = Request & { user: AuthenticatedUser };
 export class OrdersController {
   constructor(private readonly orders: OrdersService) {}
   @Get() async list(@Req() request: AuthRequest): Promise<PaperOrder[]> { const accountId=request.user.accountId; await this.orders.refresh(accountId); return this.orders.list(accountId); }
+  @Get('reconciliation') reconciliation(@Req() request: AuthRequest) { return this.orders.reconcile(request.user.accountId); }
   @Roles('OWNER', 'ADMIN', 'OPERATOR')
   @Post() create(@Body() proposal: CreateOrderDto, @Req() request: AuthRequest): Promise<PaperOrder> { return this.orders.submit(proposal, request.user.accountId); }
   @Roles('OWNER','ADMIN','OPERATOR')

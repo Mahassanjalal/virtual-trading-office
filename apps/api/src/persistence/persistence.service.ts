@@ -8,15 +8,39 @@ export class PersistenceService implements OnModuleInit, OnModuleDestroy {
   private readonly pool?: Pool;
   private ready = false;
   private readonly advisoryLockReleases = new Set<() => Promise<void>>();
+  private readonly readyPromise: Promise<void>;
+  private resolveReady!: () => void;
+  private rejectReady!: (error: Error) => void;
+  private initialization?: Promise<void>;
   constructor() {
+    this.readyPromise = new Promise<void>((resolve, reject) => { this.resolveReady = resolve; this.rejectReady = reject; });
+    this.readyPromise.catch(() => undefined);
     const connectionString = process.env.DATABASE_URL;
-    if (connectionString) this.pool = new Pool({ connectionString, max: 8, idleTimeoutMillis: 30000, connectionTimeoutMillis: 5000 });
+    if (connectionString) {
+      this.pool = new Pool({ connectionString, max: 8, idleTimeoutMillis: 30000, connectionTimeoutMillis: 5000 });
+      this.initialization = this.initialize();
+      this.initialization.catch(() => undefined);
+    } else {
+      this.resolveReady();
+    }
   }
 
+  private async initialize(): Promise<void> {
+    try {
+      await this.runMigrations();
+      this.ready = true;
+      this.resolveReady();
+    } catch (error) {
+      this.rejectReady(error instanceof Error ? error : new Error(String(error)));
+      throw error;
+    }
+  }
+
+  /** Other modules await this so migrations finish before they read persisted state, regardless of hook order. */
+  waitUntilReady(): Promise<void> { return this.readyPromise; }
+
   async onModuleInit(): Promise<void> {
-    if (!this.pool) return;
-    await this.runMigrations();
-    this.ready = true;
+    if (this.initialization) await this.initialization;
   }
 
   private async runMigrations(): Promise<void> {

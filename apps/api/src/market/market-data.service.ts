@@ -22,6 +22,7 @@ export class MarketDataService implements OnModuleInit, OnModuleDestroy {
     for (const symbol of Object.keys(BASE_PRICES)) { this.history.set(symbol, []); this.tickCounts.set(symbol, 0); }
   }
   async onModuleInit(): Promise<void> {
+    await this.persistence.waitUntilReady?.();
     if (this.source === 'SIMULATED') {
       const saved = await this.persistence.load<MarketState>('market.feed');
       if (saved) {
