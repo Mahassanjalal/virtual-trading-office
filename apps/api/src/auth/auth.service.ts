@@ -176,6 +176,20 @@ export class AuthService implements OnModuleInit {
     return { accountId, mode: 'PAPER', currency: 'USD', startingCash: PAPER_STARTING_CASH_USD };
   }
 
+  async listAccountMembers(actor: AuthenticatedUser): Promise<Array<{userId:string;email:string;role:VtoRole;isActive:boolean}>> {
+    this.ensureDatabase();
+    if(actor.role!=='OWNER'&&actor.role!=='ADMIN')throw new ForbiddenException('Only an owner or administrator can view account membership.');
+    const result=await this.persistence.transaction(client=>client.query<{
+      user_id:string;email:string;role:VtoRole;is_active:boolean;
+    }>(
+      `SELECT m.user_id,u.email,m.role,u.is_active
+       FROM vto_account_memberships m JOIN vto_users u ON u.user_id=m.user_id
+       WHERE m.account_id=$1 ORDER BY CASE m.role WHEN 'OWNER' THEN 0 WHEN 'ADMIN' THEN 1 ELSE 2 END,u.email`,
+      [actor.accountId],
+    ));
+    return result.rows.map(row=>({userId:row.user_id,email:row.email,role:row.role,isActive:row.is_active}));
+  }
+
   async addAccountMember(
     actor: AuthenticatedUser, emailInput: string, role: VtoRole,
   ): Promise<{ userId: string; accountId: string; email: string; role: VtoRole }> {
