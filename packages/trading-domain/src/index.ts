@@ -167,3 +167,5 @@ export function evaluateStrategy(strategy: string, prices: number[], parameters:
 export * from './backtest';
 
 export * from './walk-forward';
+
+export * from './reconciliation';
