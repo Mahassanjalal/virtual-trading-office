@@ -23,6 +23,7 @@ export class AgentsService implements OnModuleInit {
     ];
     seed.forEach((input, i) => this.agents.set(`agent-${String(i + 1).padStart(2, '0')}`, {
       id: `agent-${String(i + 1).padStart(2, '0')}`, ...input,
+      strategyParameters: validateStrategyParameters(input.strategy,input.strategyParameters), strategyConfigVersion: 1,
       status: i === 4 ? 'PAUSED' : i === 2 || i === 6 ? 'WATCHING' : 'ACTIVE',
       riskBudgetUsd: input.riskBudgetUsd ?? 500, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
     }));
@@ -59,8 +60,10 @@ export class AgentsService implements OnModuleInit {
 
   async create(input: CreateAgentInput, accountId = DEFAULT_ACCOUNT): Promise<TradingAgent> {
     if (!(PAPER_SYMBOL_ALLOWLIST as readonly string[]).includes(input.symbol)) throw new BadRequestException('Symbol is not supported in paper mode');
+    let strategyParameters;
+    try { strategyParameters = validateStrategyParameters(input.strategy,input.strategyParameters); } catch(error) { throw new BadRequestException(error instanceof Error ? error.message : 'Invalid strategy parameters.'); }
     const now = new Date().toISOString();
-    const agent: TradingAgent = { id: `agent-${randomUUID()}`, ...input, status: 'PAUSED', riskBudgetUsd: input.riskBudgetUsd ?? 250, createdAt: now, updatedAt: now };
+    const agent: TradingAgent = { id: `agent-${randomUUID()}`, ...input, strategyParameters, strategyConfigVersion: 1, status: 'PAUSED', riskBudgetUsd: input.riskBudgetUsd ?? 250, createdAt: now, updatedAt: now };
     if (this.repository.isEnabled()) return this.repository.create(accountId,agent);
     if (accountId !== DEFAULT_ACCOUNT) throw new BadRequestException('Non-default paper accounts require PostgreSQL persistence.');
     this.agents.set(agent.id, agent);
