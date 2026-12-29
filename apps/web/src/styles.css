@@ -362,7 +362,7 @@ ul, ol { margin: 0; padding: 0; }
 .wall-quotes b { font-weight: 600; }
 .wall-bars { display: flex; align-items: flex-end; gap: 5px; height: 44px; }
 .wall-bars i { flex: 1; border-radius: 2px 2px 0 0; background: linear-gradient(180deg, #4fe0c0, #1d6f88); opacity: 0.85; }
-.floor-board { width: 320px; padding: 16px 18px; border-radius: 6px; border: 3px solid #4a3a22; background: #eef3f1; color: #21303b; font-family: 'DM Sans', sans-serif; box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35); }
+.floor-board { width: 300px; padding: 14px 16px; border-radius: 6px; border: 3px solid #4a3a22; background: #eef3f1; color: #21303b; font-family: 'DM Sans', sans-serif; box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35); }
 .floor-board > span { display: block; font-size: 14px; font-weight: 700; letter-spacing: 1.8px; color: #1c5f6c; margin-bottom: 6px; }
 .floor-board ol { padding-left: 20px; display: grid; gap: 4px; font-size: 14px; line-height: 1.32; }
 

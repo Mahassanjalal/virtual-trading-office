@@ -4,6 +4,31 @@ A private, safety-first trading workstation prototype with a 3D virtual office, 
 
 > **Simulation only:** live trading and broker/exchange execution are not implemented. Public market data is not an execution connection, and simulated performance is not evidence of profitability or future performance.
 
+## Screenshots
+
+All images below come from the running app with the default paper account (live trading disabled), captured at 1440×900 during the browser check described in [Checks](#checks). Files are in [`docs/screenshots/`](docs/screenshots). Floor talk is simulated dialogue built from real market, strategy and account event data; it never creates orders.
+
+### AI Trading Floor (home page)
+
+![AI Trading Floor: 3D office with agent desks, walking agents, speech bubble and live wall display](docs/screenshots/02-floor-overview.jpg)
+
+The routed home page. Agents sit at desks, type while the paper runner is on, walk to a colleague to talk, and react to fills, rejections, kill-switch and runner events. The wall display and side panel show live account state. Camera presets switch between overview, follow selected agent and top view.
+
+| | |
+|---|---|
+| ![Floor talk thread with agent messages and walking pair](docs/screenshots/03-floor-talk.jpg) **Floor talk.** Two agents talk; the side panel lists the live dialogue. | ![Bots running with paper orders filled](docs/screenshots/04-floor-bots-running.jpg) **Bots running.** The paper runner submits and fills simulated orders; the floor reacts. |
+| ![Kill switch active on the floor](docs/screenshots/05-floor-kill-switch.jpg) **Kill switch.** Open orders are cancelled and the floor shows the active state until resume. | ![Follow camera focused on the selected agent](docs/screenshots/06-floor-follow-agent.jpg) **Follow camera.** Zooms to the selected agent; agent details stay in the side panel. |
+| ![2D fallback view with agent cards](docs/screenshots/07-floor-2d.jpg) **2D view.** Accessible fallback and the default for reduced-motion users. | ![Sign-in page](docs/screenshots/01-login.jpg) **Sign in.** Account-scoped session; paper mode and live-disabled notice are always visible. |
+
+### Pages
+
+| | |
+|---|---|
+| ![Dashboard metrics, risk and reconciliation](docs/screenshots/08-dashboard.jpg) **Dashboard.** Equity, cash, exposure, risk status, runner state and reconciliation. | ![Market candlestick chart and quotes](docs/screenshots/09-market.jpg) **Market.** Exchange OHLC chart and live paper feed quotes. |
+| ![Orders blotter](docs/screenshots/10-orders.jpg) **Orders.** Paper order blotter with status and risk decision. | ![Agents page](docs/screenshots/11-agents.jpg) **Agents.** Agent list, status control, strategy configuration and revision history. |
+| ![Research proposals](docs/screenshots/12-research.jpg) **Research.** AI or human proposals; independent approval required before deployment. | ![Backtests page](docs/screenshots/13-backtests.jpg) **Backtests.** Deterministic candle replay with fees, slippage and drawdown caveats. |
+| ![Team management](docs/screenshots/14-team.jpg) **Team.** Account members, roles and paper account provisioning. | ![Risk and safety page](docs/screenshots/15-risk-safety.jpg) **Risk & Safety.** Editable per-account policy, emergency controls and ledger reconciliation. |
+
 ## Implemented
 - React/Vite/Three.js virtual office with agent desks, portfolio view, event journal and operator kill switch.
 - Routed multi-page web UI with the animated AI Trading Floor as the home page (walking/talking agents with speech bubbles, live floor-talk thread, event reactions, camera presets, 2D fallback) plus Dashboard, Market, Orders, Agents, Research, Backtests, Team and Risk & Safety pages backed by one account data provider.
