@@ -22,7 +22,8 @@ interface AccountRunnerState {
   lastCycleAt?: string;
   lastError?: string;
   lastTradeAt: Map<string, number>;
-  releaseRunnerLock?: () => Promise<void>;\n  cyclePromise?: Promise<void>;
+  releaseRunnerLock?: () => Promise<void>;
+  cyclePromise?: Promise<void>;
 }
 
 @Injectable()
