@@ -30,7 +30,7 @@ The MVP is complete only when the following critical journeys pass end-to-end on
 | Authentication / RBAC | scrypt, opaque DB sessions, membership-bound account, owner/admin/operator/researcher/viewer roles, login throttling | **Implemented with gaps:** expired session UX, session/account-switch edge cases and concurrent revocation failure-injection need tests |
 | Account isolation | normalized account state, account-scoped queries, membership validation and automation leases | **Implemented with gaps:** stress/failure tests across concurrent API calls and account-specific caches are not exhaustive |
 | Market data | public Binance polling, candles, gap repair, secondary URL, socket fan-out, stale checks | **Partial:** deeper pagination/backfill, deterministic provider contract/failover tests, timestamp/market-hours semantics and user-facing degraded-state UX |
-| Agents / strategies | CRUD basics, status lifecycle, eight built-in deterministic strategy names | **Partial:** editable strategy parameters/config versions are not persisted or used by evaluator; delete/archive, decision trace and agent performance detail incomplete |
+| Agents / strategies | CRUD basics, status lifecycle, eight built-in deterministic strategy names, bounded strategy parameters stored on agents and consumed by automation/backtest evaluator; config version 1 is persisted | **Partial:** config edit/version history UI, strategy-config audit trail, delete/archive, decision trace and agent performance detail incomplete |
 | Risk / kill switch | order cap, daily loss, allowlist, kill switch, persistent account flag and order cancellation | **Partial / critical:** full exposure/drawdown/per-agent caps and breaker coverage from safety policy not complete; race/failure injection needed |
 | Orders / paper execution | immediate simulated fills, GTC/partial lifecycle, cancellation, fee/ledger transactions, account blotter | **Partial:** manual fill API and deterministic 25% liquidity approximation; realistic queue/depth/latency and concurrency cancellation/fill race tests pending |
 | Portfolio / accounting | normalized balance, fill, ledger, position and snapshot refresh | **Partial:** independent reconciliation invariants, mark-to-market edge cases and restart/concurrent stress coverage needed |
@@ -42,8 +42,8 @@ The MVP is complete only when the following critical journeys pass end-to-end on
 
 ## Critical completion sequence
 
-- [ ] Prevent authenticated dashboard from presenting seeded demo balances, agents, events or local kill-switch state when API is disconnected or stale; make expired/revoked session return to login.
-- [ ] Add versioned, typed strategy configurations with bounded parameters, persistence, audit and shared live/backtest evaluator.
+- [x] Prevent authenticated dashboard from presenting seeded demo balances, agents, events or local kill-switch state when API is disconnected; expired/revoked session returns to login.
+- [x] Add bounded, typed strategy parameters to agent creation, persistence and shared automation/backtest evaluator (initial config version persisted).\n- [ ] Add config-edit/version-history UI and audit each approved config revision before activation.
 - [ ] Expand risk checks to all required exposure and drawdown dimensions; persist/reconcile breaker state.
 - [ ] Add order lifecycle and automation race/failure-injection tests; make stop/kill-switch linearizable against new submissions/fills.
 - [ ] Add an independent reconciliation command/test suite comparing order fills, ledger, balances and positions; fail readiness on unreconciled invariant violations.
