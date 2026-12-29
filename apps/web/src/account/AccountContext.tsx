@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import {
   vtoApi, ApiRequestError, type ApiAgent, type ApiAutomationStatus, type ApiEvent, type ApiMarketSnapshot,
   type ApiPaperOrder, type ApiPortfolio, type ApiReconciliation, type ApiRiskPolicy, type ApiRiskPolicyInput,
-  type ApiRiskStatus,
+  type ApiRiskStatus, type ApiBreakersView,
 } from '../api';
 import { useAuth } from '../auth/AuthContext';
 
@@ -18,11 +18,12 @@ export interface AccountData {
   reconciliation: ApiReconciliation | null;
   policy: ApiRiskPolicy | null;
   orders: ApiPaperOrder[];
+  breakers: ApiBreakersView | null;
 }
 
 const EMPTY_DATA: AccountData = {
   risk: null, agents: [], portfolio: null, events: [], market: null,
-  automation: null, reconciliation: null, policy: null, orders: [],
+  automation: null, reconciliation: null, policy: null, orders: [], breakers: null,
 };
 
 interface AccountContextValue {
@@ -38,6 +39,7 @@ interface AccountContextValue {
   toggleAutomation: () => Promise<void>;
   setAgentStatus: (agentId: string, status: ApiAgent['status']) => Promise<boolean>;
   updateRiskPolicy: (input: ApiRiskPolicyInput) => Promise<boolean>;
+  resetBreaker: (breaker: string) => Promise<boolean>;
 }
 
 const AccountContext = createContext<AccountContextValue | null>(null);
@@ -60,12 +62,12 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     if (!token) return;
     try {
-      const [risk, agents, portfolio, events, quotes, runner, ledger, policy, orders] = await Promise.all([
+      const [risk, agents, portfolio, events, quotes, runner, ledger, policy, orders, breakers] = await Promise.all([
         vtoApi.riskStatus(), vtoApi.agents(), vtoApi.portfolio(), vtoApi.events(),
-        vtoApi.market(), vtoApi.automation(), vtoApi.reconciliation(), vtoApi.riskPolicy(), vtoApi.orders(),
+        vtoApi.market(), vtoApi.automation(), vtoApi.reconciliation(), vtoApi.riskPolicy(), vtoApi.orders(), vtoApi.riskBreakers(),
       ]);
       if (!mounted.current) return;
-      setData({ risk, agents, portfolio, events, market: quotes, automation: runner, reconciliation: ledger, policy, orders });
+      setData({ risk, agents, portfolio, events, market: quotes, automation: runner, reconciliation: ledger, policy, orders, breakers });
       setOnline(true);
       setError(null);
       setLastSyncedAt(Date.now());
@@ -136,13 +138,17 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     });
   }, [runAction]);
 
+  const resetBreaker = useCallback(async (breaker: string) => {
+    return runAction('breaker:' + breaker, async () => { await vtoApi.resetRiskBreaker(breaker); });
+  }, [runAction]);
+
   const clearActionError = useCallback(() => setActionError(null), []);
 
   const value = useMemo<AccountContextValue>(() => ({
     data, online, error, actionError, busy, lastSyncedAt, refresh, clearActionError,
-    toggleKillSwitch, toggleAutomation, setAgentStatus, updateRiskPolicy,
+    toggleKillSwitch, toggleAutomation, setAgentStatus, updateRiskPolicy, resetBreaker,
   }), [data, online, error, actionError, busy, lastSyncedAt, refresh, clearActionError,
-    toggleKillSwitch, toggleAutomation, setAgentStatus, updateRiskPolicy]);
+    toggleKillSwitch, toggleAutomation, setAgentStatus, updateRiskPolicy, resetBreaker]);
 
   return <AccountContext.Provider value={value}>{children}</AccountContext.Provider>;
 }

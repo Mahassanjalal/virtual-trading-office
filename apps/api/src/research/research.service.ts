@@ -1,4 +1,4 @@
-import { BadGatewayException, BadRequestException, ConflictException, HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, ConflictException, HttpException, HttpStatus, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { PersistenceService } from '../persistence/persistence.service';
 import type { AuthenticatedUser } from '../auth/auth.types';
@@ -8,6 +8,9 @@ import { ResearchGenerationProvider, ResearchProviderError } from './research-ge
 import type { GenerateStrategyProposalDto } from './generate-strategy-proposal.dto';
 import { PAPER_STRATEGY_NAMES, runBacktest, validateStrategyParameters } from '@vto/trading-domain';
 import { verifyEvidenceUrls, type EvidenceVerification } from './evidence-verifier';
+
+/** Injection token for the evidence URL checker (overridable in tests). */
+export const EVIDENCE_VERIFIER = 'VTO_EVIDENCE_VERIFIER';
 
 interface ProposalDbRow {
   proposal_id:string; strategy_name:string; symbol:string; timeframe:string;
@@ -36,7 +39,7 @@ export interface StrategyProposal {
 export class ResearchService {
   constructor(
     private readonly persistence: PersistenceService, private readonly generation: ResearchGenerationProvider,
-    private readonly evidenceVerifier: (urls: string[]) => Promise<EvidenceVerification[]> = verifyEvidenceUrls,
+    @Optional() @Inject(EVIDENCE_VERIFIER) private readonly evidenceVerifier: (urls: string[]) => Promise<EvidenceVerification[]> = verifyEvidenceUrls,
   ) {}
 
   private ensureDatabase(): void {

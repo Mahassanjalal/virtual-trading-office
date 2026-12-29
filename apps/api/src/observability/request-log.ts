@@ -14,7 +14,6 @@ export function structuredRequestLog(request: Request, response: Response, next:
   response.on('finish', () => {
     const path = (request.originalUrl ?? request.url ?? '').split('?')[0];
     const level = response.statusCode >= 500 ? 'error' : response.statusCode >= 400 ? 'warn' : 'info';
-    // eslint-disable-next-line no-console
     console.log(JSON.stringify({
       ts: new Date().toISOString(), level, msg: 'http_request', requestId,
       method: request.method, path, status: response.statusCode, durationMs: Date.now() - startedAt,

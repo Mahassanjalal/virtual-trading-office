@@ -481,3 +481,17 @@ ul, ol { margin: 0; padding: 0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important; }
 }
+
+/* Risk breakers, audit journal and decision traces */
+.floor-chip.warn { border-color: rgba(247, 195, 93, 0.5); color: #ffe1a3; background: rgba(70, 48, 12, 0.75); }
+.breaker-active { background: rgba(247, 195, 93, 0.07); }
+.breaker-history { margin-top: 10px; font-size: 11.5px; color: var(--muted); }
+.breaker-history summary { cursor: pointer; color: var(--text); font-size: 12px; }
+.breaker-history ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 5px; }
+.breaker-history li { padding: 6px 9px; border: 1px solid var(--line); border-radius: 8px; background: rgba(11, 24, 41, 0.7); line-height: 1.45; }
+.audit-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin: 10px 0 4px; }
+.audit-filters label { display: grid; gap: 4px; font-size: 11px; color: var(--muted); min-width: 190px; flex: 1 1 190px; }
+.audit-filters select, .audit-filters input { padding: 7px 9px; border-radius: 7px; border: 1px solid var(--line-2); background: #0b1423; color: var(--text); font-size: 12px; width: 100%; box-sizing: border-box; }
+.audit-pager { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 10px; font-size: 11px; color: var(--muted); }
+.decision-card .trace-detail { color: var(--faint); font-size: 10px; word-break: break-word; }
+.data-table code { font-size: 10.5px; color: var(--muted); word-break: break-all; }

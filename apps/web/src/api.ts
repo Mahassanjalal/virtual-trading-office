@@ -14,6 +14,15 @@ export interface ApiRiskStatus{active:boolean;mode:'PAPER';accountId:string;}
 export interface ApiReconciliation{reconciled:boolean;checkedAt:string;issueCount:number;issues:{code:string;subject:string;expected:number|string;actual:number|string}[];}
 export interface ApiRiskPolicy{accountId:string;maxOrderNotionalUsd:number;maxOrdersPerDay:number;dailyLossLimitUsd:number;maxSymbolExposureUsd:number;maxPortfolioExposureUsd:number;maxAgentExposureUsd:number;maxDailyDrawdownPct:number;maxOrdersInWindow:number;orderRateWindowMs:number;maxExecutionErrorsInWindow:number;executionErrorWindowMs:number;version:number;updatedByUserId?:string;updatedAt:string;}
 export type ApiRiskPolicyInput=Omit<ApiRiskPolicy,'accountId'|'version'|'updatedByUserId'|'updatedAt'>;
+export type ApiBreakerName='DAILY_LOSS'|'DRAWDOWN'|'ORDER_RATE'|'EXECUTION_ERRORS'|'STALE_MARKET_DATA';
+export interface ApiBreakerState{breaker:string;active:boolean;reason:string|null;trippedAt:string|null;resetAt:string|null;resetByUserId?:string;}
+export interface ApiBreakerHistoryEntry{breaker:string;action:'TRIPPED'|'RESET';reason:string|null;actorUserId?:string;details:Record<string,unknown>;createdAt:string;}
+export interface ApiBreakersView{breakers:ApiBreakerState[];history:ApiBreakerHistoryEntry[];}
+export interface ApiAgentDecision{decisionId:string;agentId:string;cycleId:string;symbol:string;strategy:string;configVersion:number;action:'BUY'|'SELL'|'SKIPPED';reason:string;riskApproved:boolean|null;riskReasons:string[];orderId?:string;orderStatus?:string;detail:Record<string,unknown>;decidedAt:string;}
+export interface ApiAuditEntry{auditId:string;actorUserId?:string;action:string;resourceType:string;resourceId?:string;details:Record<string,unknown>;createdAt:string;}
+export interface ApiAuditSearch{entries:ApiAuditEntry[];total:number;limit:number;offset:number;}
+export interface ApiEvidenceVerification{url:string;status:'VERIFIED'|'UNREACHABLE'|'INVALID';httpStatus:number|null;detail:string;checkedAt:string;}
+export interface ApiAuditParams{action?:string;search?:string;from?:string;to?:string;limit?:number;offset?:number;}
 const TOKEN_KEY='vto_access_token';
 export class ApiRequestError extends Error{constructor(message:string,readonly status:number){super(message);this.name='ApiRequestError';}}
 function clearStoredSession():void{try{if(typeof sessionStorage!=='undefined'){sessionStorage.removeItem(TOKEN_KEY);sessionStorage.removeItem('vto_account_id');sessionStorage.removeItem('vto_role');sessionStorage.removeItem('vto_user_id');}}catch{/* session storage may be unavailable */}}
@@ -43,6 +52,8 @@ export interface ApiResearchProposal {
  createdBy:string;reviewedBy?:string;reviewedAt?:string;deploymentMode:'PAPER';
  createdAt:string;updatedAt:string;
  generation?:{runId:string;provider:'openai-compatible';model:string;promptVersion:string;inputTokens:number;outputTokens:number;estimatedCostUsd:number|null};
+ evidenceVerification?:ApiEvidenceVerification[];
+ deployValidation?:Record<string,unknown>|null;
  requiresIndependentHumanApproval?:boolean;activationRequired?:boolean;
 }
 export interface BacktestResult{runId:string;createdAt:string;strategy:string;candles:number;trades:{side:'BUY'|'SELL';timestamp:string;price:number;quantity:number;feeUsd:number;pnlUsd:number}[];startingCashUsd:number;endingEquityUsd:number;totalReturnPct:number;maxDrawdownPct:number;winRatePct:number;profitFactor:number|null;feesUsd:number;exposurePct:number;assumptions:string[];}
@@ -60,6 +71,10 @@ export const vtoApi={
  reconciliation:()=>get<ApiReconciliation>('/orders/reconciliation'),
  riskPolicy:()=>get<ApiRiskPolicy>('/risk/policy'),
  updateRiskPolicy:(input:ApiRiskPolicyInput)=>patch<ApiRiskPolicy>('/risk/policy',input),
+ riskBreakers:()=>get<ApiBreakersView>('/risk/breakers'),
+ resetRiskBreaker:(breaker:string)=>post<ApiBreakerState>('/risk/breakers/'+encodeURIComponent(breaker)+'/reset'),
+ auditSearch:(params:ApiAuditParams={})=>{const query=new URLSearchParams();for(const [key,value] of Object.entries(params)){if(value!==undefined&&value!=='')query.set(key,String(value));}const suffix=query.toString();return get<ApiAuditSearch>('/audit'+(suffix?'?'+suffix:''));},
+ agentDecisions:(id:string,limit=30)=>get<ApiAgentDecision[]>('/agents/'+encodeURIComponent(id)+'/decisions?limit='+limit),
  agents:()=>get<ApiAgent[]>('/agents'),
  createAgent:(input:{name:string;symbol:string;strategy:string;strategyParameters?:Record<string,number>;riskBudgetUsd?:number})=>postJson<ApiAgent>('/agents',input),portfolio:()=>get<ApiPortfolio>('/portfolio'),events:()=>get<ApiEvent[]>('/events'),orders:()=>get<ApiPaperOrder[]>('/orders'),market:()=>get<ApiMarketSnapshot>('/market'),
  marketHistory:(symbol:string,limit=120)=>get<ApiMarketTick[]>('/market/'+symbol.replace('/','-')+'/history?limit='+limit),
@@ -69,6 +84,7 @@ export const vtoApi={
  generateResearchProposal:(input:{researchBrief:string;symbol:string;timeframe:string;evidenceUrls?:string[]})=>postJson<ApiResearchProposal>('/research/proposals/generate',input),
  reviewResearchProposal:(id:string,decision:'approve'|'reject',comment?:string)=>postJson<ApiResearchProposal>('/research/proposals/'+encodeURIComponent(id)+'/'+decision,{comment}),
  deployResearchProposal:(id:string)=>post<ApiResearchProposal>('/research/proposals/'+encodeURIComponent(id)+'/deploy-paper'),
+ verifyResearchEvidence:(id:string)=>post<ApiResearchProposal>('/research/proposals/'+encodeURIComponent(id)+'/verify-evidence'),
  runBacktest:(input:{strategy:string;candles:{timestamp:string;open:number;high:number;low:number;close:number;volume?:number}[];options?:{startingCashUsd?:number;feeRate?:number;slippageBps?:number;positionFraction?:number;warmupCandles?:number;strategyParameters?:Record<string,number>}})=>postJson<BacktestResult>('/backtests',input),
  submitOrder:(input:{symbol:string;side:'BUY'|'SELL';quantity:number;limitPrice:number;idempotencyKey:string;orderType:'MARKET'|'LIMIT';timeInForce:'IOC'|'GTC'})=>postJson<ApiPaperOrder>('/orders',input),
  cancelOrder:(id:string,reason='Cancelled from paper workstation')=>postJson<ApiPaperOrder>('/orders/'+encodeURIComponent(id)+'/cancel',{reason}),

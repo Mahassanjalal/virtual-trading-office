@@ -27,8 +27,9 @@
 - [x] PostgreSQL-backed bearer sessions, brute-force throttling, membership role resolution and route-level RBAC.
 - [x] Account-scoped order caches, backtest histories, event reads and normalized order reconciliation.
 - [x] PostgreSQL integration tests for cross-account isolation, idempotency, kill-switch separation and concurrent cash reservations.
-- [ ] Failure-injection coverage for account membership revocation during active concurrent requests.
-- [ ] Agent strategy config edit/version history UI and independent approval of AI-proposed config before it can be applied.
+- [x] Failure-injection coverage for account membership revocation during active concurrent requests: the locked order transaction re-checks membership (`MEMBERSHIP_REVOKED`) and tests race revocation against submit and resting-order creation.
+- [x] Agent strategy config edit/version history UI and independent approval of AI-proposed config before it can be applied.
+- [x] Persisted account risk breakers with operator reset, history and audit entries; active breakers survive restart and block orders and fills until reset.
 
 ## Milestone 4 — Realistic paper execution
 - [x] Long-only immediate paper fills, idempotency, risk limits, fees, spread and slippage.
@@ -41,8 +42,10 @@
 - [x] Editable per-account risk policy persisted in PostgreSQL (`vto_account_risk_policies`, `GET/PATCH /risk/policy`), versioned and audited, with an owner/admin policy editor on the Risk & Safety page.
 - [x] Order submit, resting-order submit and pending-order fill transactions re-evaluate the full extended risk context from locked database state (account balance row lock, positions, policy, rolling order window, mark prices) and store the final decision.
 - [x] Deterministic tests for kill-switch vs submit, kill-switch vs fill, fill vs cancel, stop vs in-flight automation cycle, policy changes blocking a fill, and reconciliation fail-closed order submission.
-- [ ] Order-book depth/size impact, queue priority, latency simulation and broader failure injection (membership revocation under load, concurrent sells/reservations, database failover).
+- [x] Synthetic order-book depth: five price levels with decaying notional depth, per-cycle participation, ladder walking for large limits, partial fills and a dust sweep so orders complete. Known model limits: no queue priority, latency or real depth.
+- [x] Concurrent sells and reserved-position tests, fill-vs-cancel race, restart recovery for pending orders, kill switch and breakers, and automation stop-vs-commit generation guard (`AUTOMATION_STOPPED`).
 - [x] Multiple concurrent account automation loops within one API process, each with its own runner state, timer and PostgreSQL advisory lease.
+- [x] `Regime trend` strategy: EMA fast/slow gap with an ATR volatility ceiling, validated parameters and defaults in the agent and backtest forms.
 
 ## Milestone 5 — Backtesting and data
 - [x] Historical candle backtest engine and manual OHLC import.
@@ -59,7 +62,8 @@
 - [x] Evidence-index validation, provider/model allowlists, token usage and configurable estimated-cost audit.
 - [x] AI generation always creates a `PROPOSED` item; independent human approval and explicit paper deployment remain mandatory.
 - [x] Deployment atomically creates a PAUSED agent and marks the approved proposal deployed; unsupported strategy names are rejected.
-- [ ] Evidence retrieval/verification pipeline, prompt red-team/evaluation harness, model quality evaluation and multi-provider failover.
+- [x] Evidence reachability verification (HTTPS only, no redirects, private hosts blocked, bounded URL count) stored per proposal; pre-deploy schema, budget and smoke-backtest validation with mapped parameters on the PAUSED agent.
+- [ ] Prompt red-team/evaluation harness, model quality evaluation and multi-provider failover.
 - [x] Per-account daily and concurrent AI generation budgets with PostgreSQL advisory-lock reservation and token/cost audit.
 - [ ] Multi-provider failover and research output calibration.
 
@@ -67,11 +71,13 @@
 - [x] Readiness endpoint, Prometheus-format process/application metrics and PostgreSQL LISTEN/NOTIFY market fan-out.
 - [x] Per-account distributed automation advisory leases and operator-started/restart-stopped runner lifecycle.
 - [x] Account-labeled Prometheus automation and kill-switch metrics for concurrent runners.
-- [ ] Structured logging, distributed tracing, alert routing and SLO dashboards.
+- [x] Structured JSON request logs with `X-Request-Id` correlation, no query strings, headers or bodies; `docs/OPERATIONS.md` with Prometheus alert examples and a runnable logical backup/restore drill.
+- [ ] Distributed tracing, alert routing, SLO dashboards and scheduled off-site backups.
+- [x] Browser E2E suite authored (`e2e/`, login, session failure, role matrix, offline states). It could not run in this VM because Chromium system libraries are absent; the same flows were partially checked in the cloud browser.
 - [ ] Private account-event WebSocket delivery if private streaming is introduced; current socket feed is public market data only.
 
 ## Execution boundary
 The application remains a paper-trading simulation. No broker adapter, broker credentials, real-money order route or live execution service is implemented. `LIVE_TRADING_ENABLED=false` is mandatory. Simulated results are not evidence of profitability or future performance.
 
 ## Current status
-The multi-account paper trading, AI research generation, account API outage guard, configurable strategy evaluator, extended risk context, editable per-account risk policy, locked-transaction risk re-evaluation on submit and fill, account ledger reconciliation and the routed multi-page web app with the animated AI Trading Floor are complete. On the local PostgreSQL-backed run: typecheck, lint (0 errors, 6 existing `any` warnings in `research.service.ts`), domain tests (23), API tests (69, including PostgreSQL integration) and web tests (3) pass, and the web build succeeds. The app was run with the API, web dev server and embedded PostgreSQL; the admin login, every page, floor talk, start/stop bots, kill switch/resume and policy save were checked in a browser. CI is removed at the owner's request and was not run. Remaining gaps: persisted breaker state across restarts, order-book realism, membership-revocation and more failure-injection tests, agent decision-trace/archive flows, evidence verification, structured logging, tracing and backup/restore drills.
+The multi-account paper trading, AI research generation, account API outage guard, configurable strategy evaluator, extended risk context, editable per-account risk policy, locked-transaction risk re-evaluation on submit and fill, account ledger reconciliation, persisted breakers, order-book partial fills, decision traces, evidence verification, audit search, structured request logs and the routed multi-page web app with the animated AI Trading Floor are complete. On the local PostgreSQL-backed run: domain tests (34), API tests (89, including PostgreSQL integration), web tests (3) and the web build pass; typecheck and lint are run before the PR. The backup/restore drill passed on the local database (27 tables, 23 orders, cash total verified). The browser check covered login, floor, agents/decision trace, risk breakers plus audit journal, research evidence verification and market feed. Playwright E2E specs are authored but could not run here (missing Chromium system libraries). CI is removed at the owner's request and was not run. Remaining gaps: distributed tracing, alert routing, SLO dashboards, scheduled off-site backups, prompt red-team evaluation and richer market-impact simulation.

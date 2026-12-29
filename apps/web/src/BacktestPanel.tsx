@@ -3,6 +3,7 @@ import { BarChart3, Play } from 'lucide-react';
 import { vtoApi, type BacktestResult } from './api';
 
 const DEFAULT_PARAMS:Record<string,Record<string,number>>={
+ 'Regime trend':{fastEmaPeriod:8,slowEmaPeriod:21,atrPeriod:14,minTrendGapPct:0.05,maxAtrPct:1.5},
  'Trend following':{fastEmaPeriod:5,slowEmaPeriod:15},
  'Trend confirmation':{fastEmaPeriod:5,slowEmaPeriod:15},
  Momentum:{momentumLookback:12,momentumThresholdPct:0.25},

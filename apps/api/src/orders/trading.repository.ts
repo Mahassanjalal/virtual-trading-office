@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
-import type { OrderProposal, PaperOrder, RiskDecision, RiskReason, TradingAgent } from '@vto/contracts';
+import type { OrderProposal, PaperOrder, RiskDecision, TradingAgent } from '@vto/contracts';
 import { reconcilePaperLedger, type ReconciliationReport } from '@vto/trading-domain';
 import { PersistenceService } from '../persistence/persistence.service';
 import { RiskRepository } from '../risk/risk.repository';
