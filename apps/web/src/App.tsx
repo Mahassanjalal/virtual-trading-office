@@ -52,7 +52,8 @@ export default function App(){
  const [traders,setTraders]=useState<Trader[]>(demoTraders);
  const [selected,setSelected]=useState(demoTraders[0].id);
  const [localPaused,setLocalPaused]=useState(false);
- const [apiHealth,setApiHealth]=useState<ApiHealth|null>(null);\n const [apiRisk,setApiRisk]=useState<ApiRiskStatus|null>(null);
+ const [apiHealth,setApiHealth]=useState<ApiHealth|null>(null);
+ const [apiRisk,setApiRisk]=useState<ApiRiskStatus|null>(null);
  const [portfolio,setPortfolio]=useState<ApiPortfolio|null>(null);
  const [apiEvents,setApiEvents]=useState<ApiEvent[]>([]);
  const [apiOnline,setApiOnline]=useState(false);
