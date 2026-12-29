@@ -9,7 +9,7 @@ export interface ApiMarketCandle{symbol:string;timeframe:string;timestamp:string
 export interface ApiMarketQuote{symbol:string;price:number;change24hPct:number;source:ApiMarketSource;updatedAt:string;tickCount:number;}
 export interface ApiMarketSnapshot{source:ApiMarketSource;status:'CONNECTING'|'RUNNING'|'STALE';tickIntervalMs:number;quotes:ApiMarketQuote[];lastUpdatedAt:string;lastError?:string;}
 export interface ApiAutomationStatus{running:boolean;mode:'PAPER';marketSource:ApiMarketSource;intervalMs:number;cycles:number;signals:number;ordersSubmitted:number;lastCycleAt?:string;lastError?:string;}
-export interface ApiHealth{status:'ok'|'degraded';mode:'PAPER';liveTradingEnabled:false;killSwitchActive:boolean;uptimeSeconds:number;storage:'IN_MEMORY'|'POSTGRES';}
+export interface ApiHealth{status:'ok'|'degraded';mode:'PAPER';liveTradingEnabled:false;killSwitchActive:boolean;uptimeSeconds:number;storage:'IN_MEMORY'|'POSTGRES';}\nexport interface ApiRiskStatus{active:boolean;mode:'PAPER';accountId:string;}
 const TOKEN_KEY='vto_access_token';
 function readToken():string|null{try{return typeof sessionStorage==='undefined'?null:sessionStorage.getItem(TOKEN_KEY);}catch{return null;}}
 function writeToken(token:string|null):void{try{if(typeof sessionStorage!=='undefined'){if(token)sessionStorage.setItem(TOKEN_KEY,token);else sessionStorage.removeItem(TOKEN_KEY);}}catch{/* storage may be disabled; token remains unavailable on reload */}}
@@ -34,7 +34,7 @@ export const vtoApi={
  login:async(email:string,password:string,accountId?:string)=>{const session=await postJson<ApiSession>('/auth/login',{email,password,...(accountId?{accountId}:{})});writeToken(session.accessToken);try{sessionStorage.setItem('vto_account_id',session.user.accountId);sessionStorage.setItem('vto_role',session.user.role);sessionStorage.setItem('vto_user_id',session.user.userId);}catch{}return session;},
  createPaperAccount:()=>post<{accountId:string;mode:'PAPER';currency:'USD';startingCash:number}>('/auth/accounts'),
  logout:async()=>{try{await post<{success:boolean}>('/auth/logout');}finally{sessionStorage.removeItem(TOKEN_KEY);sessionStorage.removeItem('vto_account_id');sessionStorage.removeItem('vto_role');sessionStorage.removeItem('vto_user_id');}},
- health:()=>get<ApiHealth>('/health'),killSwitch:()=>post<{active:true;message:string}>('/risk/kill-switch'),resume:()=>post<{active:false;message:string}>('/risk/resume'),
+ health:()=>get<ApiHealth>('/health'),riskStatus:()=>get<ApiRiskStatus>('/risk/status'),killSwitch:()=>post<{active:true;message:string}>('/risk/kill-switch'),resume:()=>post<{active:false;message:string}>('/risk/resume'),
  agents:()=>get<ApiAgent[]>('/agents'),portfolio:()=>get<ApiPortfolio>('/portfolio'),events:()=>get<ApiEvent[]>('/events'),market:()=>get<ApiMarketSnapshot>('/market'),
  marketHistory:(symbol:string,limit=120)=>get<ApiMarketTick[]>('/market/'+symbol.replace('/','-')+'/history?limit='+limit),
  marketCandles:(symbol:string,timeframe:string,limit=500)=>get<{symbol:string;timeframe:string;candles:ApiMarketCandle[];updatedAt:string}>('/market/candles/provider?symbol='+encodeURIComponent(symbol)+'&timeframe='+encodeURIComponent(timeframe)+'&limit='+limit),
