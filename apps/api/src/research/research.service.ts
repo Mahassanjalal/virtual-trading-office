@@ -231,6 +231,8 @@ export class ResearchService {
       const proposal = selected.rows[0];
       if (!proposal) throw new NotFoundException('Strategy proposal not found.');
       if (proposal.status !== 'APPROVED' || !proposal.reviewed_by) throw new ConflictException('Only independently approved proposals can be deployed.');
+      const supportedStrategies=['Trend following','Momentum','Mean reversion','Breakout','Volatility filter','Paper scalper','RSI signals','Trend confirmation'];
+      if (!supportedStrategies.includes(proposal.strategy_name)) throw new ConflictException('Proposal strategy is not implemented by the paper engine. Use one of the supported built-in strategies or revise the proposal.');
 
       const agentId = `agent-${randomUUID()}`;
       const agentName = proposal.strategy_name.slice(0,80);
