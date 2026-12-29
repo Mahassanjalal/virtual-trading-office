@@ -13,7 +13,8 @@ export function OrdersPanel({online,role}:{online:boolean;role:string}) {
  const [orderType,setOrderType]=useState<'MARKET'|'LIMIT'>('MARKET');
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState<string|null>(null);
- const [notice,setNotice]=useState<string|null>(null);\n const [fillValues,setFillValues]=useState<Record<string,{quantity:string;price:string}>>({});
+ const [notice,setNotice]=useState<string|null>(null);
+ const [fillValues,setFillValues]=useState<Record<string,{quantity:string;price:string}>>({});
  const canTrade=['OWNER','ADMIN','OPERATOR'].includes(role);
  const refresh=useCallback(async()=>{if(!online)return;try{setOrders(await vtoApi.orders());}catch(e){setError(e instanceof Error?e.message:'Unable to load account orders.');}},[online]);
  useEffect(()=>{void refresh();},[refresh]);
@@ -36,7 +37,9 @@ export function OrdersPanel({online,role}:{online:boolean;role:string}) {
   catch(e){setError(e instanceof Error?e.message:'Order cancellation failed.');}
   finally{setBusy(false);}
  }
- function fillValue(order:ApiPaperOrder,remaining:number){return fillValues[order.id]??{quantity:String(remaining),price:String(order.proposal.limitPrice)};}\n function updateFillValue(orderId:string,fieldName:'quantity'|'price',value:string){setFillValues(current=>({...current,[orderId]:{...current[orderId],quantity:current[orderId]?.quantity??'',price:current[orderId]?.price??'', [fieldName]:value}}));}\n async function fill(order:ApiPaperOrder,quantity:number,referencePrice:number){
+ function fillValue(order:ApiPaperOrder,remaining:number){return fillValues[order.id]??{quantity:String(remaining),price:String(order.proposal.limitPrice)};}
+ function updateFillValue(orderId:string,fieldName:'quantity'|'price',value:string){setFillValues(current=>({...current,[orderId]:{...current[orderId],quantity:current[orderId]?.quantity??'',price:current[orderId]?.price??'', [fieldName]:value}}));}
+ async function fill(order:ApiPaperOrder,quantity:number,referencePrice:number){
   setBusy(true);setError(null);setNotice(null);
   try{const updated=await vtoApi.fillOrder(order.id,{quantity,referencePrice});setNotice(`Simulated fill recorded; order is ${updated.status.toLowerCase()}.`);await refresh();}
   catch(e){setError(e instanceof Error?e.message:'Paper fill failed.');}
