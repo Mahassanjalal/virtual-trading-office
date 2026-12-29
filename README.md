@@ -10,7 +10,7 @@ A private, safety-first trading workstation prototype with a 3D virtual office, 
 - Public Binance BTC/USD, ETH/USD and SOL/USD quote polling with provider health and stale-feed detection.
 - Binance historical OHLC ingestion for 1m, 5m, 15m, 1h, 4h and 1d candles.
 - Exchange OHLC candlestick chart and Socket.IO live tick updates with automatic browser reconnection and REST fallback.
-- Deterministic EMA, momentum, RSI/mean-reversion, breakout and volatility strategies; paper runner requires explicit operator start.
+- Deterministic EMA, momentum, RSI/mean-reversion, breakout and volatility strategies with validated per-agent parameters; paper runner requires explicit operator start.
 - Long-only paper orders with allowlists, notional/order/loss checks, idempotency, fees, fixed spread and slippage.
 - PostgreSQL transactions for paper orders, fills, cash balances, ledger entries and positions, with account-row locking and account-scoped idempotency.
 - Account-keyed portfolio, position, fee, P&L, order-count, event and kill-switch state; account snapshots refresh from PostgreSQL before risk decisions and automation cycles.
@@ -30,7 +30,7 @@ A private, safety-first trading workstation prototype with a 3D virtual office, 
 - GTC orders use a simplified simulated-liquidity model (up to 25% of remaining quantity per automation cycle), not exchange depth, queue priority, latency or realistic market impact.
 - Market WebSocket events contain public market data only. Private account-event WebSocket delivery is not implemented.
 - Metrics are basic process/application counters; distributed tracing, structured logs, alert routing and SLO dashboards remain outstanding.
-- AI research generation creates a proposal only. It does not approve, deploy, activate agents or submit orders. Evidence URLs are user-supplied references and are not independently fetched or verified. Model evaluation and prompt red-team pipelines remain outstanding.
+- AI research generation creates a proposal only. It does not approve, deploy, activate agents or submit orders. Evidence URLs are user-supplied references and are not independently fetched or verified. Model evaluation and prompt red-team pipelines remain outstanding. AI proposal parameters are not automatically translated into runtime strategy config; manual agent API creation supports validated strategy-specific config.
 - Provider token cost is only estimated when both input and output per-million token rates are configured.
 - Deep historical pagination/backfill and comprehensive provider failover testing remain outstanding.
 
