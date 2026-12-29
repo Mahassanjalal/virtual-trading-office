@@ -9,6 +9,28 @@ describe('paper risk gate', () => {
   it('rejects a paper order when kill switch is active', () => {
     expect(evaluatePaperOrder(proposal, { killSwitchActive: true, liveTradingEnabled: false, ordersToday: 0, dailyLossUsd: 0 }).reasons).toContain('KILL_SWITCH_ACTIVE');
   });
+  it('fails closed on stale market data and invalid risk context', () => {
+    const stale = evaluatePaperOrder(proposal, { killSwitchActive: false, liveTradingEnabled: false, ordersToday: 0, dailyLossUsd: 0, marketDataFresh: false });
+    expect(stale.approved).toBe(false);
+    expect(stale.reasons).toContain('STALE_MARKET_DATA');
+    const invalid = evaluatePaperOrder(proposal, { killSwitchActive: false, liveTradingEnabled: false, ordersToday: 0, dailyLossUsd: 0, maxPortfolioExposureUsd: -1 });
+    expect(invalid.reasons).toContain('INVALID_RISK_CONTEXT');
+  });
+  it('enforces symbol, portfolio, agent exposure and drawdown limits at the boundary', () => {
+    const decision = evaluatePaperOrder(proposal, { killSwitchActive: false, liveTradingEnabled: false, ordersToday: 0, dailyLossUsd: 0,
+      currentSymbolExposureUsd: 100, maxSymbolExposureUsd: 149,
+      currentPortfolioExposureUsd: 1000, maxPortfolioExposureUsd: 1049,
+      currentAgentExposureUsd: 400, maxAgentExposureUsd: 449,
+      dailyDrawdownPct: 5, maxDailyDrawdownPct: 5 });
+    expect(decision.approved).toBe(false);
+    expect(decision.reasons).toEqual(expect.arrayContaining(['SYMBOL_EXPOSURE_LIMIT','PORTFOLIO_EXPOSURE_LIMIT','AGENT_EXPOSURE_LIMIT','DRAWDOWN_LIMIT']));
+  });
+  it('enforces rolling order-rate and repeated-execution-error breakers', () => {
+    const decision = evaluatePaperOrder(proposal, { killSwitchActive: false, liveTradingEnabled: false, ordersToday: 0, dailyLossUsd: 0,
+      ordersInWindow: 10, maxOrdersInWindow: 10, executionErrorsInWindow: 3, maxExecutionErrorsInWindow: 3 });
+    expect(decision.reasons).toContain('ORDER_RATE_LIMIT');
+    expect(decision.reasons).toContain('EXECUTION_ERROR_BREAKER');
+  });
 });
 describe('strategy indicators', () => {
   it('calculates an EMA after enough samples', () => {
