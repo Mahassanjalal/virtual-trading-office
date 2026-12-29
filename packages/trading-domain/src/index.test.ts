@@ -25,4 +25,15 @@ describe('strategy indicators', () => {
     const prices = Array.from({ length: 30 }, (_, i) => 100 + i);
     expect(evaluateStrategy('Trend following', prices).action).toBe('BUY');
   });
+  it('applies custom breakout lookback parameters to the evaluator', () => {
+    const prices = [110,...Array.from({length:19},(_,i)=>100+i%5),107];
+    expect(evaluateStrategy('Breakout',prices).action).toBe('HOLD');
+    expect(evaluateStrategy('Breakout',prices,{breakoutLookback:5}).action).toBe('BUY');
+  });
+  it('rejects invalid, inconsistent and strategy-inapplicable parameters', () => {
+    expect(()=>validateStrategyParameters('Trend following',{fastEmaPeriod:20,slowEmaPeriod:10})).toThrow(/greater than fastEmaPeriod/);
+    expect(()=>validateStrategyParameters('RSI signals',{rsiOversold:80})).toThrow(/RSI thresholds/);
+    expect(()=>validateStrategyParameters('Momentum',{rsiPeriod:14})).toThrow(/not supported/);
+    expect(()=>evaluateStrategy('not a built-in strategy',Array.from({length:30},(_,i)=>100+i))).toThrow(/Unsupported paper strategy/);
+  });
 });
