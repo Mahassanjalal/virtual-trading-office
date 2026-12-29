@@ -72,7 +72,6 @@ export function OrdersPanel({online,role}:{online:boolean;role:string}) {
    {orders.length===0?<p style={{fontSize:12,color:'#8293a9',margin:0}}>No paper orders have been submitted for this account.</p>:orders.slice(0,20).map(order=>{
     const open=order.status==='PENDING'||order.status==='PARTIALLY_FILLED';
     const remaining=Math.max(0,order.proposal.quantity-(order.filledQuantity??0));
-    const defaultFillPrice=order.proposal.limitPrice;
     return <article key={order.id} style={{border:'1px solid #2a3b52',borderRadius:10,padding:12,display:'grid',gap:8}}>
      <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:10,flexWrap:'wrap'}}>
       <div><strong style={{fontSize:13}}>{order.proposal.side} · {order.proposal.symbol}</strong><div style={{fontSize:11,color:'#91a5bd',marginTop:3}}>{order.proposal.orderType??'MARKET'} / {order.proposal.timeInForce??'IOC'} · {new Date(order.createdAt).toLocaleString()}</div></div>
