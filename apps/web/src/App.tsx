@@ -4,7 +4,7 @@ import { Activity, Bot, CircleDollarSign, Gauge, Pause, Play, ShieldCheck, Volum
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import BacktestPanel from './BacktestPanel';
 import { AgentConfigPanel } from './AgentConfigPanel';
-import { AgentCreationPanel } from './AgentCreationPanel';
+import { AgentCreationPanel } from './AgentCreationPanel';\nimport { MemberManagementPanel } from './MemberManagementPanel';
 import { OrdersPanel } from './OrdersPanel';
 import { ResearchPanel } from './ResearchPanel';
 import MarketChart from './MarketChart';
