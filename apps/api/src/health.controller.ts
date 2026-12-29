@@ -8,6 +8,7 @@ import { PersistenceService } from './persistence/persistence.service';
 import { MarketDataService } from './market/market-data.service';
 import { AutomationService } from './automation/automation.service';
 import { OrdersService } from './orders/orders.service';
+import { RiskService } from './risk/risk.service';
 
 @Controller('health')
 export class HealthController {
@@ -17,6 +18,7 @@ export class HealthController {
     private readonly market: MarketDataService,
     private readonly automation: AutomationService,
     private readonly orders: OrdersService,
+    private readonly risk: RiskService,
   ) {}
 
   @Public()
@@ -61,6 +63,9 @@ export class HealthController {
       accountId: 'default-paper', running: false, cycles: 0, signals: 0, ordersSubmitted: 0,
     }];
     await Promise.all(runnerMetrics.map(runner => this.office.refreshAccount(runner.accountId)));
+    const breakerViews = this.persistence.isEnabled()
+      ? await Promise.all(runnerMetrics.map(async runner => ({ accountId: runner.accountId, view: await this.risk.listBreakers(runner.accountId) })))
+      : [];
     const memory = process.memoryUsage();
     const lines = [
       '# HELP vto_up API process health.',
@@ -96,6 +101,10 @@ export class HealthController {
       '# HELP vto_kill_switch_active Account paper kill switch state.',
       '# TYPE vto_kill_switch_active gauge',
       ...runnerMetrics.map(runner => `vto_kill_switch_active{account_id="${escapePrometheusLabel(runner.accountId)}"} ${this.office.isKillSwitchActive(runner.accountId) ? 1 : 0}`),
+      '# HELP vto_risk_breaker_active Persisted risk breaker state by account and breaker.',
+      '# TYPE vto_risk_breaker_active gauge',
+      ...breakerViews.flatMap(({ accountId, view }) => view.breakers.map(breaker =>
+        `vto_risk_breaker_active{account_id="${escapePrometheusLabel(accountId)}",breaker="${breaker.breaker}"} ${breaker.active ? 1 : 0}`)),
       '# HELP process_uptime_seconds Process uptime in seconds.',
       '# TYPE process_uptime_seconds gauge',
       `process_uptime_seconds ${Math.floor(process.uptime())}`,

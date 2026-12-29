@@ -1,11 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
-import type { OrderProposal, PaperOrder, RiskDecision, TradingAgent } from '@vto/contracts';
+import type { OrderProposal, PaperOrder, RiskDecision, RiskReason, TradingAgent } from '@vto/contracts';
 import { reconcilePaperLedger, type ReconciliationReport } from '@vto/trading-domain';
 import { PersistenceService } from '../persistence/persistence.service';
 import { RiskRepository } from '../risk/risk.repository';
-import { evaluateLockedRisk, LOCKED_BALANCE_COLUMNS, type LockedBalance, type RiskRuntimeInputs } from './locked-risk';
+import { evaluateLockedRisk, LOCKED_BALANCE_COLUMNS, type AutomationToken, type LockedBalance, type RiskRuntimeInputs } from './locked-risk';
 
 interface OrderRow {
   order_id: string; agent_id: string | null; idempotency_key: string; symbol: string; side: 'BUY' | 'SELL';
@@ -76,6 +76,32 @@ export class TradingRepository {
     if (status !== 'ACTIVE') throw new Error('Orders can only be submitted by an ACTIVE agent');
     if (symbol !== proposal.symbol) throw new Error('Order symbol does not match the agent watch symbol');
     return budget;
+  }
+
+  /**
+   * Fails closed inside the locked order transaction when the acting member was
+   * removed from the account. Revocation takes the membership row lock, so the
+   * membership check (FOR SHARE) and revocation serialize.
+   */
+  private async authorizeLockedMembership(client: PoolClient, accountId: string, actorUserId: string): Promise<boolean> {
+    const result = await client.query<{ role: string }>(
+      'SELECT role FROM vto_account_memberships WHERE account_id=$1 AND user_id=$2 FOR SHARE',
+      [accountId, actorUserId],
+    );
+    return Boolean(result.rowCount);
+  }
+
+  /**
+   * Automation orders carry the run generation of their cycle. Stop increments
+   * the stored generation under a row lock, so a stop that commits first makes
+   * any later automation order or fill fail this check.
+   */
+  private async lockedAutomationState(client: PoolClient, accountId: string): Promise<{ running: boolean; generation: number } | null> {
+    const result = await client.query<{ running: boolean; run_generation: string }>(
+      'SELECT running,run_generation::text FROM vto_automation_state WHERE account_id=$1 FOR SHARE', [accountId],
+    );
+    const row = result.rows[0];
+    return row ? { running: row.running, generation: Number(row.run_generation) } : null;
   }
 
   async reconcileOrderState(accountId = 'default-paper'): Promise<void> {
@@ -213,8 +239,12 @@ export class TradingRepository {
     feeUsd: number;
     agent?: TradingAgent;
     runtime?: RiskRuntimeInputs;
+    /** Authenticated member submitting the order. Checked again under the account lock. */
+    actorUserId?: string;
+    /** Present for orders submitted by an automation cycle. */
+    automation?: AutomationToken;
   }): Promise<{ order: PaperOrder; committed: boolean }> {
-    const { proposal, fillPrice, feeUsd, agent, accountId = 'default-paper', runtime } = input;
+    const { proposal, fillPrice, feeUsd, agent, accountId = 'default-paper', runtime, actorUserId, automation } = input;
     return this.persistence.transaction(async client => {
       // Serializes account-level cash, position, policy and idempotency decisions.
       const balance = await client.query<LockedBalance>(
@@ -245,6 +275,15 @@ export class TradingRepository {
       let finalRisk: RiskDecision = await evaluateLockedRisk(client, {
         accountId, proposal, policy, balance: accountBalance, runtime, agentRiskBudgetUsd,
       });
+      if (actorUserId && !(await this.authorizeLockedMembership(client, accountId, actorUserId))) {
+        finalRisk = addReason(finalRisk, 'MEMBERSHIP_REVOKED');
+      }
+      if (automation) {
+        const state = await this.lockedAutomationState(client, accountId);
+        if (!state || !state.running || state.generation !== automation.runGeneration) {
+          finalRisk = addReason(finalRisk, 'AUTOMATION_STOPPED');
+        }
+      }
       let status: 'FILLED' | 'REJECTED' = finalRisk.approved ? 'FILLED' : 'REJECTED';
       let actualFee = status === 'FILLED' ? feeUsd : 0;
       let actualFillPrice: number | null = status === 'FILLED' ? fillPrice : null;
@@ -352,8 +391,9 @@ export class TradingRepository {
 
   async submitPendingOrder(input: {
     accountId?: string; proposal: OrderProposal; risk?: RiskDecision; agent?: TradingAgent; runtime?: RiskRuntimeInputs;
+    actorUserId?: string; automation?: AutomationToken;
   }): Promise<PaperOrder> {
-    const { proposal, agent, accountId = 'default-paper', runtime } = input;
+    const { proposal, agent, accountId = 'default-paper', runtime, actorUserId, automation } = input;
     return this.persistence.transaction(async client => {
       const balance = await client.query<LockedBalance>(
         `SELECT ${LOCKED_BALANCE_COLUMNS} FROM vto_account_balances WHERE account_id=$1 FOR UPDATE`,
@@ -377,6 +417,15 @@ export class TradingRepository {
       let finalRisk: RiskDecision = await evaluateLockedRisk(client, {
         accountId, proposal, policy, balance: account, runtime, agentRiskBudgetUsd,
       });
+      if (actorUserId && !(await this.authorizeLockedMembership(client, accountId, actorUserId))) {
+        finalRisk = addReason(finalRisk, 'MEMBERSHIP_REVOKED');
+      }
+      if (automation) {
+        const state = await this.lockedAutomationState(client, accountId);
+        if (!state || !state.running || state.generation !== automation.runGeneration) {
+          finalRisk = addReason(finalRisk, 'AUTOMATION_STOPPED');
+        }
+      }
 
       const reserved = await client.query<{ reserved: string }>(
         `SELECT COALESCE(SUM((quantity-filled_quantity)*limit_price),0)::text AS reserved
@@ -424,6 +473,7 @@ export class TradingRepository {
 
   async applyPaperFill(
     orderId: string, quantity: number, price: number, feeUsd: number, accountId = 'default-paper', runtime?: RiskRuntimeInputs,
+    automation?: AutomationToken,
   ): Promise<PaperOrder> {
     return this.persistence.transaction(async client => {
       const balance = await client.query<LockedBalance>(
@@ -431,6 +481,12 @@ export class TradingRepository {
       const account = balance.rows[0];
       if (!account) throw new Error('Default paper account is not initialized.');
       if (account.kill_switch_active) throw new Error('Account paper kill switch blocks pending-order fills.');
+      if (automation) {
+        const state = await this.lockedAutomationState(client, accountId);
+        if (!state || !state.running || state.generation !== automation.runGeneration) {
+          throw new Error('Paper fill blocked: automation runner stopped (AUTOMATION_STOPPED).');
+        }
+      }
       const found = await client.query<OrderRow>(
         `SELECT ${ORDER_SELECT} FROM vto_orders WHERE account_id=$1 AND order_id=$2 FOR UPDATE`, [accountId, orderId]);
       const order = found.rows[0];

@@ -6,6 +6,19 @@ import {
   defaultRiskPolicy, type AccountRiskPolicy, type AccountRiskPolicyInput,
 } from './risk-policy';
 
+export interface BreakerState {
+  breaker: string; active: boolean; reason: string | null;
+  trippedAt: string | null; resetAt: string | null; resetByUserId?: string;
+}
+export interface BreakerHistoryEntry {
+  breaker: string; action: 'TRIPPED' | 'RESET'; reason: string | null; actorUserId?: string;
+  details?: Record<string, unknown>; createdAt: string;
+}
+export interface AccountBreakersView {
+  breakers: BreakerState[];
+  history: BreakerHistoryEntry[];
+}
+
 interface PolicyRow {
   account_id: string; max_order_notional_usd: string; max_orders_per_day: number; daily_loss_limit_usd: string;
   max_symbol_exposure_usd: string; max_portfolio_exposure_usd: string; max_agent_exposure_usd: string;
@@ -103,6 +116,127 @@ export class RiskRepository {
         [randomUUID(), accountId, actorUserId ?? null, JSON.stringify({ version: policy.version, policy: values })],
       );
       return policy;
+    });
+  }
+
+  /** Active persisted breakers read inside an existing locked transaction. */
+  async loadActiveBreakersWithClient(client: PoolClient, accountId: string): Promise<string[]> {
+    const result = await client.query<{ breaker: string }>(
+      'SELECT breaker FROM vto_account_breakers WHERE account_id=$1 AND active=TRUE ORDER BY breaker', [accountId],
+    );
+    return result.rows.map(row => row.breaker);
+  }
+
+  async listActiveBreakers(accountId: string): Promise<string[]> {
+    return this.persistence.transaction(client => this.loadActiveBreakersWithClient(client, accountId));
+  }
+
+  /**
+   * Persists breaker trips. Only breakers that were not already active append a
+   * history row and audit entry, so repeated rejections do not spam the journal.
+   * Returns the newly tripped breaker names.
+   */
+  async tripWithClient(
+    client: PoolClient, accountId: string, breakers: string[],
+    context: { reason: string; source?: string; orderId?: string; actorUserId?: string; details?: Record<string, unknown> },
+  ): Promise<string[]> {
+    const tripped: string[] = [];
+    for (const breaker of [...new Set(breakers)]) {
+      const upsert = await client.query<{ breaker: string }>(
+        `INSERT INTO vto_account_breakers(account_id,breaker,active,reason,tripped_at,tripped_by,reset_at,reset_by_user_id,updated_at)
+         VALUES($1,$2,TRUE,$3,NOW(),$4,NULL,NULL,NOW())
+         ON CONFLICT(account_id,breaker) DO UPDATE SET
+           active=TRUE,reason=EXCLUDED.reason,tripped_at=NOW(),tripped_by=EXCLUDED.tripped_by,
+           reset_at=NULL,reset_by_user_id=NULL,updated_at=NOW()
+         WHERE vto_account_breakers.active = FALSE
+         RETURNING breaker`,
+        [accountId, breaker, context.reason.slice(0, 500), context.source ?? 'RISK_ENGINE'],
+      );
+      if (!upsert.rowCount) continue;
+      tripped.push(breaker);
+      const details = JSON.stringify({ reason: context.reason, source: context.source ?? 'RISK_ENGINE', ...(context.orderId ? { orderId: context.orderId } : {}), ...(context.details ?? {}) });
+      await client.query(
+        `INSERT INTO vto_breaker_events(event_id,account_id,breaker,action,reason,actor_user_id,details)
+         VALUES($1,$2,$3,'TRIPPED',$4,$5,$6::jsonb)`,
+        [randomUUID(), accountId, breaker, context.reason.slice(0, 500), context.actorUserId ?? null, details],
+      );
+      await client.query(
+        `INSERT INTO vto_audit_logs(audit_id,account_id,actor_user_id,action,resource_type,resource_id,details)
+         VALUES($1,$2,$3,'RISK_BREAKER_TRIPPED','RISK_BREAKER',$4,$5::jsonb)`,
+        [randomUUID(), accountId, context.actorUserId ?? null, breaker, details],
+      );
+    }
+    return tripped;
+  }
+
+  async trip(
+    accountId: string, breakers: string[],
+    context: { reason: string; source?: string; orderId?: string; actorUserId?: string; details?: Record<string, unknown> },
+  ): Promise<string[]> {
+    return this.persistence.transaction(client => this.tripWithClient(client, accountId, breakers, context));
+  }
+
+  async listBreakers(accountId: string): Promise<AccountBreakersView> {
+    return this.persistence.transaction(async client => {
+      const rows = await client.query<{
+        breaker: string; active: boolean; reason: string | null; tripped_at: Date | string | null;
+        reset_at: Date | string | null; reset_by_user_id: string | null;
+      }>(
+        'SELECT breaker,active,reason,tripped_at,reset_at,reset_by_user_id FROM vto_account_breakers WHERE account_id=$1 ORDER BY breaker',
+        [accountId],
+      );
+      const events = await client.query<{
+        breaker: string; action: 'TRIPPED' | 'RESET'; reason: string | null; actor_user_id: string | null;
+        details: Record<string, unknown>; created_at: Date | string;
+      }>(
+        `SELECT breaker,action,reason,actor_user_id,details,created_at FROM vto_breaker_events
+         WHERE account_id=$1 ORDER BY created_at DESC LIMIT 25`, [accountId],
+      );
+      return {
+        breakers: rows.rows.map(row => ({
+          breaker: row.breaker, active: row.active, reason: row.reason,
+          trippedAt: row.tripped_at ? new Date(row.tripped_at).toISOString() : null,
+          resetAt: row.reset_at ? new Date(row.reset_at).toISOString() : null,
+          ...(row.reset_by_user_id ? { resetByUserId: row.reset_by_user_id } : {}),
+        })),
+        history: events.rows.map(row => ({
+          breaker: row.breaker, action: row.action, reason: row.reason,
+          ...(row.actor_user_id ? { actorUserId: row.actor_user_id } : {}),
+          details: row.details ?? {}, createdAt: new Date(row.created_at).toISOString(),
+        })),
+      };
+    });
+  }
+
+  async resetBreaker(accountId: string, breaker: string, actorUserId: string): Promise<BreakerState> {
+    return this.persistence.transaction(async client => {
+      const updated = await client.query<{
+        breaker: string; active: boolean; reason: string | null; tripped_at: Date | string | null;
+        reset_at: Date | string | null; reset_by_user_id: string | null;
+      }>(
+        `UPDATE vto_account_breakers SET active=FALSE,reset_at=NOW(),reset_by_user_id=$3,updated_at=NOW()
+         WHERE account_id=$1 AND breaker=$2 AND active=TRUE
+         RETURNING breaker,active,reason,tripped_at,reset_at,reset_by_user_id`,
+        [accountId, breaker, actorUserId],
+      );
+      const row = updated.rows[0];
+      if (!row) throw new Error('Breaker is not active for this account.');
+      await client.query(
+        `INSERT INTO vto_breaker_events(event_id,account_id,breaker,action,reason,actor_user_id,details)
+         VALUES($1,$2,$3,'RESET','Reset by operator',$4,'{}'::jsonb)`,
+        [randomUUID(), accountId, breaker, actorUserId],
+      );
+      await client.query(
+        `INSERT INTO vto_audit_logs(audit_id,account_id,actor_user_id,action,resource_type,resource_id,details)
+         VALUES($1,$2,$3,'RISK_BREAKER_RESET','RISK_BREAKER',$4,$5::jsonb)`,
+        [randomUUID(), accountId, actorUserId, breaker, JSON.stringify({ reason: row.reason })],
+      );
+      return {
+        breaker: row.breaker, active: row.active, reason: row.reason,
+        trippedAt: row.tripped_at ? new Date(row.tripped_at).toISOString() : null,
+        resetAt: row.reset_at ? new Date(row.reset_at).toISOString() : null,
+        resetByUserId: row.reset_by_user_id ?? actorUserId,
+      };
     });
   }
 }

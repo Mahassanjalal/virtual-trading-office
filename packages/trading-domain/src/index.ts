@@ -38,6 +38,27 @@ export interface RiskContext {
   maxOrdersInWindow?: number;
   executionErrorsInWindow?: number;
   maxExecutionErrorsInWindow?: number;
+  /** Breakers persisted for the account that an operator has not reset. */
+  activeBreakers?: string[];
+}
+
+export const PAPER_BREAKERS = ['DAILY_LOSS', 'DRAWDOWN', 'ORDER_RATE', 'EXECUTION_ERRORS', 'STALE_MARKET_DATA'] as const;
+export type PaperBreaker = (typeof PAPER_BREAKERS)[number];
+
+/** Risk reasons that trip a persisted account breaker. */
+export function breakerForReason(reason: RiskReason): PaperBreaker | null {
+  switch (reason) {
+    case 'DAILY_LOSS_LIMIT': return 'DAILY_LOSS';
+    case 'DRAWDOWN_LIMIT': return 'DRAWDOWN';
+    case 'ORDER_RATE_LIMIT': return 'ORDER_RATE';
+    case 'EXECUTION_ERROR_BREAKER': return 'EXECUTION_ERRORS';
+    case 'STALE_MARKET_DATA': return 'STALE_MARKET_DATA';
+    default: return null;
+  }
+}
+
+export function isPaperBreaker(value: string): value is PaperBreaker {
+  return (PAPER_BREAKERS as readonly string[]).includes(value);
 }
 export function evaluatePaperOrder(proposal: OrderProposal, context: RiskContext): RiskDecision {
   const reasons: RiskReason[] = [];
@@ -73,9 +94,13 @@ export function evaluatePaperOrder(proposal: OrderProposal, context: RiskContext
     || !pairValid(context.currentAgentExposureUsd, context.maxAgentExposureUsd)
     || !pairValid(context.dailyDrawdownPct, context.maxDailyDrawdownPct)
     || !pairValid(context.ordersInWindow, context.maxOrdersInWindow, true)
-    || !pairValid(context.executionErrorsInWindow, context.maxExecutionErrorsInWindow, true);
+    || !pairValid(context.executionErrorsInWindow, context.maxExecutionErrorsInWindow, true)
+    || (context.activeBreakers !== undefined
+      && (!Array.isArray(context.activeBreakers) || context.activeBreakers.some(value => typeof value !== 'string')));
   if (invalidContext) reasons.push('INVALID_RISK_CONTEXT');
   if (context.marketDataFresh === false) reasons.push('STALE_MARKET_DATA');
+  // Persisted breakers stay closed until an operator explicitly resets them.
+  if (Array.isArray(context.activeBreakers) && context.activeBreakers.length > 0) reasons.push('PERSISTED_BREAKER_ACTIVE');
 
   // Exposure limits guard new exposure only; sells reduce exposure.
   const exposureNotional = proposal.side === 'BUY' && Number.isFinite(notional) && notional > 0 ? notional : 0;
@@ -124,14 +149,19 @@ export interface StrategyParameters {
   rsiOverbought?: number;
   momentumLookback?: number;
   momentumThresholdPct?: number;
+  atrPeriod?: number;
+  minTrendGapPct?: number;
+  maxAtrPct?: number;
 }
 export const PAPER_STRATEGY_NAMES = [
   'Trend following', 'Momentum', 'Mean reversion', 'Breakout',
   'Volatility filter', 'Paper scalper', 'RSI signals', 'Trend confirmation',
+  'Regime trend',
 ] as const;
-type StrategyKey = 'trend'|'momentum'|'mean-reversion'|'breakout'|'volatility'|'scalper'|'rsi';
+type StrategyKey = 'trend'|'momentum'|'mean-reversion'|'breakout'|'volatility'|'scalper'|'rsi'|'regime';
 function strategyKey(strategy: string): StrategyKey {
   const normalized = strategy.trim().toLowerCase();
+  if (normalized === 'regime trend') return 'regime';
   if (normalized === 'trend following' || normalized === 'trend confirmation' || normalized === 'ema trend') return 'trend';
   if (normalized === 'momentum') return 'momentum';
   if (normalized === 'mean reversion') return 'mean-reversion';
@@ -151,6 +181,7 @@ export function validateStrategyParameters(strategy: string, input: StrategyPara
     volatility: ['momentumLookback','momentumThresholdPct'],
     scalper: ['momentumLookback','momentumThresholdPct'],
     rsi: ['rsiPeriod','rsiOversold','rsiOverbought'],
+    regime: ['fastEmaPeriod','slowEmaPeriod','atrPeriod','minTrendGapPct','maxAtrPct'],
   };
   for (const name of Object.keys(input) as (keyof StrategyParameters)[]) {
     if (!allowed[key].includes(name)) throw new Error(`Parameter ${name} is not supported for ${strategy}.`);
@@ -158,6 +189,7 @@ export function validateStrategyParameters(strategy: string, input: StrategyPara
     if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`Parameter ${name} must be a finite number.`);
   }
   const defaults: StrategyParameters = key === 'trend' ? {fastEmaPeriod:5,slowEmaPeriod:15}
+    : key === 'regime' ? {fastEmaPeriod:8,slowEmaPeriod:21,atrPeriod:14,minTrendGapPct:0.05,maxAtrPct:1.5}
     : key === 'breakout' ? {breakoutLookback:20}
     : key === 'mean-reversion' ? {rsiPeriod:14,rsiOversold:35,rsiOverbought:65}
     : key === 'rsi' ? {rsiPeriod:14,rsiOversold:30,rsiOverbought:70}
@@ -178,33 +210,62 @@ export function validateStrategyParameters(strategy: string, input: StrategyPara
     if (!Number.isInteger(result.momentumLookback) || result.momentumLookback! < 2 || result.momentumLookback! > 50) throw new Error('momentumLookback must be an integer from 2 to 50.');
     if (result.momentumThresholdPct! < 0.01 || result.momentumThresholdPct! > 5) throw new Error('momentumThresholdPct must be from 0.01 to 5.');
   }
+  if (key === 'regime') {
+    if (!Number.isInteger(result.fastEmaPeriod) || result.fastEmaPeriod! < 2 || result.fastEmaPeriod! > 50) throw new Error('fastEmaPeriod must be an integer from 2 to 50.');
+    if (!Number.isInteger(result.slowEmaPeriod) || result.slowEmaPeriod! < 3 || result.slowEmaPeriod! > 100 || result.slowEmaPeriod! <= result.fastEmaPeriod!) throw new Error('slowEmaPeriod must be an integer from 3 to 100 and greater than fastEmaPeriod.');
+    if (!Number.isInteger(result.atrPeriod) || result.atrPeriod! < 2 || result.atrPeriod! > 50) throw new Error('atrPeriod must be an integer from 2 to 50.');
+    if (result.minTrendGapPct! < 0 || result.minTrendGapPct! > 2) throw new Error('minTrendGapPct must be from 0 to 2.');
+    if (result.maxAtrPct! < 0.05 || result.maxAtrPct! > 10) throw new Error('maxAtrPct must be from 0.05 to 10.');
+  }
   return result;
 }
 export function evaluateStrategy(strategy: string, prices: number[], parameters: StrategyParameters = {}): StrategySignal {
+  const key = strategyKey(strategy);
   const config = validateStrategyParameters(strategy,parameters);
-  const normalized = strategy.toLowerCase();
   const hold = (reason: string, indicatorValue?: number): StrategySignal => ({ action: 'HOLD', strategy, reason, indicatorValue });
-  const lookbackRequired = normalized === 'breakout' ? config.breakoutLookback! + 1
-    : normalized.includes('trend') || normalized.includes('confirmation') ? config.slowEmaPeriod!
-    : normalized.includes('mean reversion') || normalized.includes('rsi') ? config.rsiPeriod! + 1
+  const lookbackRequired = key === 'breakout' ? config.breakoutLookback! + 1
+    : key === 'trend' ? config.slowEmaPeriod!
+    : key === 'regime' ? Math.max(config.slowEmaPeriod!, config.atrPeriod! + 1)
+    : key === 'mean-reversion' || key === 'rsi' ? config.rsiPeriod! + 1
     : config.momentumLookback! + 1;
   if (prices.length < Math.max(lookbackRequired,21)) return hold(`Waiting for at least ${Math.max(lookbackRequired,21)} market ticks.`);
   if (prices.some(value => !Number.isFinite(value) || value <= 0)) return hold('Market history contains invalid prices.');
   const current = prices[prices.length - 1];
-  if (normalized.includes('trend') || normalized.includes('confirmation')) {
+  if (key === 'regime') {
+    // Volatility-adaptive trend: EMA slope must be meaningful, and the average
+    // true-range proxy must stay inside the configured volatility ceiling.
+    const fast = calculateEma(prices, config.fastEmaPeriod!), slow = calculateEma(prices, config.slowEmaPeriod!);
+    if (fast === null || slow === null) return hold('EMA history is not ready.');
+    const window = prices.slice(-(config.atrPeriod! + 1));
+    let rangeSum = 0;
+    for (let index = 1; index < window.length; index += 1) rangeSum += Math.abs(window[index] - window[index - 1]);
+    const atrPct = (rangeSum / config.atrPeriod! / current) * 100;
+    const gapPct = ((fast - slow) / current) * 100;
+    if (atrPct > config.maxAtrPct!) {
+      return hold(`Volatility ${atrPct.toFixed(2)}% is above the ${config.maxAtrPct}% regime ceiling; staying flat.`, atrPct);
+    }
+    if (fast > slow && gapPct >= config.minTrendGapPct!) {
+      return { action: 'BUY', strategy, reason: `Regime trend: EMA ${config.fastEmaPeriod}/${config.slowEmaPeriod} gap ${gapPct.toFixed(2)}% with ATR ${atrPct.toFixed(2)}% inside the ${config.maxAtrPct}% ceiling.`, indicatorValue: gapPct };
+    }
+    if (fast < slow && gapPct <= -config.minTrendGapPct!) {
+      return { action: 'SELL', strategy, reason: `Regime trend: EMA ${config.fastEmaPeriod}/${config.slowEmaPeriod} gap ${gapPct.toFixed(2)}% with ATR ${atrPct.toFixed(2)}% inside the ${config.maxAtrPct}% ceiling.`, indicatorValue: gapPct };
+    }
+    return hold(`Regime trend is flat: EMA gap ${gapPct.toFixed(2)}% is below the ${config.minTrendGapPct}% entry floor.`, gapPct);
+  }
+  if (key === 'trend') {
     const fast = calculateEma(prices, config.fastEmaPeriod!), slow = calculateEma(prices, config.slowEmaPeriod!);
     if (fast === null || slow === null) return hold('EMA history is not ready.');
     return fast > slow ? { action: 'BUY', strategy, reason: `EMA ${config.fastEmaPeriod}/${config.slowEmaPeriod} trend bias is positive.`, indicatorValue: fast - slow }
       : { action: 'SELL', strategy, reason: `EMA ${config.fastEmaPeriod}/${config.slowEmaPeriod} trend bias is negative.`, indicatorValue: fast - slow };
   }
-  if (normalized.includes('breakout')) {
+  if (key === 'breakout') {
     const prior = prices.slice(-config.breakoutLookback! - 1, -1);
     const high = Math.max(...prior), low = Math.min(...prior);
     if (current > high) return { action: 'BUY', strategy, reason: `Price broke above the prior ${config.breakoutLookback}-tick range.`, indicatorValue: current - high };
     if (current < low) return { action: 'SELL', strategy, reason: `Price broke below the prior ${config.breakoutLookback}-tick range.`, indicatorValue: current - low };
     return hold('Price remains inside the configured breakout range.');
   }
-  if (normalized.includes('mean reversion') || normalized.includes('rsi')) {
+  if (key === 'mean-reversion' || key === 'rsi') {
     const rsi = calculateRsi(prices, config.rsiPeriod!);
     if (rsi === null) return hold('RSI history is not ready.');
     if (rsi <= config.rsiOversold!) return { action: 'BUY', strategy, reason: `RSI ${rsi.toFixed(1)} reached oversold threshold ${config.rsiOversold}.`, indicatorValue: rsi };
@@ -225,3 +286,4 @@ export * from './backtest';
 export * from './walk-forward';
 
 export * from './reconciliation';
+export * from './order-book';

@@ -25,7 +25,7 @@ export interface ResearchGenerationResult {
   estimatedCostUsd: number | null;
 }
 
-const SUPPORTED_PAPER_STRATEGIES = ['Trend following','Momentum','Mean reversion','Breakout','Volatility filter','Paper scalper','RSI signals','Trend confirmation'] as const;
+const SUPPORTED_PAPER_STRATEGIES = ['Trend following','Momentum','Mean reversion','Breakout','Volatility filter','Paper scalper','RSI signals','Trend confirmation','Regime trend'] as const;
 
 export class ResearchProviderError extends Error {
   constructor(readonly code: string, message: string) { super(message); }

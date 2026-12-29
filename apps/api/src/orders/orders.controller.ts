@@ -14,7 +14,7 @@ export class OrdersController {
   @Get() async list(@Req() request: AuthRequest): Promise<PaperOrder[]> { const accountId=request.user.accountId; await this.orders.refresh(accountId); return this.orders.list(accountId); }
   @Get('reconciliation') reconciliation(@Req() request: AuthRequest) { return this.orders.reconcile(request.user.accountId); }
   @Roles('OWNER', 'ADMIN', 'OPERATOR')
-  @Post() create(@Body() proposal: CreateOrderDto, @Req() request: AuthRequest): Promise<PaperOrder> { return this.orders.submit(proposal, request.user.accountId); }
+  @Post() create(@Body() proposal: CreateOrderDto, @Req() request: AuthRequest): Promise<PaperOrder> { return this.orders.submit(proposal, request.user.accountId, { actorUserId: request.user.userId }); }
   @Roles('OWNER','ADMIN','OPERATOR')
   @Post(':id/fills')
   fill(@Param('id') id: string, @Body() input: PaperFillDto, @Req() request: AuthRequest) {
