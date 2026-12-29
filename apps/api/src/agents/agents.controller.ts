@@ -3,7 +3,7 @@ import type { Request } from 'express';
 import type { TradingAgent } from '@vto/contracts';
 import { AgentsService } from './agents.service';
 import { CreateAgentDto } from './create-agent.dto';
-import { UpdateAgentStatusDto } from './update-agent-status.dto';
+import { UpdateAgentStatusDto } from './update-agent-status.dto';\nimport { UpdateAgentConfigDto } from './update-agent-config.dto';
 import { Roles } from '../auth/roles.decorator';
 import type { AuthenticatedUser } from '../auth/auth.types';
 
@@ -17,7 +17,7 @@ export class AgentsController {
   @Roles('OWNER', 'ADMIN', 'OPERATOR')
   @Post() create(@Req() request: Request,@Body() input: CreateAgentDto): Promise<TradingAgent> { return this.agents.create(input,this.account(request)); }
   @Roles('OWNER', 'ADMIN', 'OPERATOR')
-  @Patch(':id/status') setStatus(@Req() request: Request,@Param('id') id: string,@Body() body: UpdateAgentStatusDto): Promise<TradingAgent> {
+  @Roles('OWNER', 'ADMIN', 'OPERATOR')\n  @Patch(':id/config') updateConfig(@Req() request: Request,@Param('id') id: string,@Body() body: UpdateAgentConfigDto): Promise<TradingAgent> {\n    const user=(request as Request & {user:AuthenticatedUser}).user;\n    return this.agents.updateConfig(id,body,user.accountId,user.userId);\n  }\n  @Patch(':id/status') setStatus(@Req() request: Request,@Param('id') id: string,@Body() body: UpdateAgentStatusDto): Promise<TradingAgent> {
     return this.agents.setStatus(id,body.status,this.account(request));
   }
 }
