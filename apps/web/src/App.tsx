@@ -2,16 +2,16 @@ import { Canvas } from '@react-three/fiber';
 import { ContactShadows, Environment, Html, OrbitControls } from '@react-three/drei';
 import { Activity, Bot, CircleDollarSign, Gauge, Pause, Play, ShieldCheck, VolumeX } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import BacktestPanel from './BacktestPanel';
+import BacktestPanel from './BacktestPanel';\nimport { AgentConfigPanel } from './AgentConfigPanel';
 import { OrdersPanel } from './OrdersPanel';
 import { ResearchPanel } from './ResearchPanel';
 import MarketChart from './MarketChart';
 import { vtoApi, ApiRequestError, type ApiAgent, type ApiAutomationStatus, type ApiEvent, type ApiMarketSnapshot, type ApiPortfolio, type ApiRiskStatus } from './api';
 
 type AgentStatus = 'ACTIVE' | 'WATCHING' | 'PAUSED' | 'STOPPED';
-type Trader = { id:string; name:string; symbol:string; strategy:string; status:AgentStatus; pnl:number; riskBudgetUsd:number; color:string };
+type Trader = { id:string; name:string; symbol:string; strategy:string; status:AgentStatus; pnl:number; riskBudgetUsd:number; strategyParameters:Record<string,number>; strategyConfigVersion:number; color:string };
 const demoTraders:Trader[]=[
- {id:'agent-01',name:'Atlas',symbol:'BTC/USD',strategy:'Trend following',status:'ACTIVE',pnl:128.42,riskBudgetUsd:500,color:'#58d6bd'},
+ {id:'agent-01',name:'Atlas',symbol:'BTC/USD',strategy:'Trend following',status:'ACTIVE',pnl:128.42,riskBudgetUsd:500,strategyParameters:{},strategyConfigVersion:1,color:'#58d6bd'},
  {id:'agent-02',name:'Nova',symbol:'ETH/USD',strategy:'Momentum',status:'ACTIVE',pnl:86.18,riskBudgetUsd:500,color:'#a78bfa'},
  {id:'agent-03',name:'Sage',symbol:'SOL/USD',strategy:'Mean reversion',status:'WATCHING',pnl:24.60,riskBudgetUsd:500,color:'#fbbf24'},
  {id:'agent-04',name:'Orion',symbol:'BTC/USD',strategy:'Breakout',status:'ACTIVE',pnl:-18.75,riskBudgetUsd:500,color:'#60a5fa'},
@@ -114,7 +114,7 @@ export default function App(){
   </div><aside className="side-panel">
    <div className="panel-title"><div><strong>Trader profile</strong><span>Selected virtual agent</span></div><small>{current.id}</small></div>
    <div className="profile-card"><div className="avatar" style={{background:current.color}}><Bot size={24}/></div><div><strong>{current.name}</strong><span>{current.strategy}</span><small>{current.symbol}</small></div><em className={`status-pill ${current.status.toLowerCase()}`}>{current.status}</em></div>
-   <div className="profile-stats"><div><span>Session P&amp;L</span><strong className={apiOnline?'':'positive'}>{apiOnline?'Ledger-linked':'Demo sample'} </strong></div><div><span>Execution</span><strong>Paper only</strong></div><div><span>Risk budget</span><strong>${current.riskBudgetUsd.toFixed(2)}</strong></div></div><div className="agent-actions"><button disabled={!apiOnline} onClick={()=>void toggleAgent()}>{current.status==='ACTIVE'?<Pause size={14}/>:<Play size={14}/>} {current.status==='ACTIVE'?'Pause selected agent':'Activate selected agent'}</button><small>Agents in ACTIVE state can generate paper orders when the runner is on.</small></div>
+   <div className="profile-stats"><div><span>Session P&amp;L</span><strong className={apiOnline?'':'positive'}>{apiOnline?'Ledger-linked':'Demo sample'} </strong></div><div><span>Execution</span><strong>Paper only</strong></div><div><span>Risk budget</span><strong>${current.riskBudgetUsd.toFixed(2)}</strong></div></div><AgentConfigPanel agent={current} online={apiOnline} role={authRole} onSaved={async()=>setTraders((await vtoApi.agents()).map(mapAgent))}/><div className="agent-actions"><button disabled={!apiOnline} onClick={()=>void toggleAgent()}>{current.status==='ACTIVE'?<Pause size={14}/>:<Play size={14}/>} {current.status==='ACTIVE'?'Pause selected agent':'Activate selected agent'}</button><small>Agents in ACTIVE state can generate paper orders when the runner is on.</small></div>
    <div className="panel-title activity-title"><div><strong><Activity size={15}/> Office activity</strong><span>{apiOnline?'Latest backend events':'Illustrative demo events'}</span></div></div>
    <div className="activity-list">{apiOnline&&apiEvents.length>0?apiEvents.slice(0,4).map(event=><div key={event.id}><i className={`event-dot ${event.type.includes('REJECT')?'red':event.type.includes('FILL')?'green':'blue'}`}/><section><strong>{event.agentId??'Office system'} · {event.type}</strong><p>{event.message}</p><small>{new Date(event.timestamp).toLocaleTimeString()} · paper API</small></section></div>):<><div><i className="event-dot green"/><section><strong>Atlas · BTC/USD</strong><p>Trend signal observed. Demo only; no strategy runner yet.</p><small>Sample event</small></section></div><div><i className="event-dot blue"/><section><strong>Nova · ETH/USD</strong><p>Monitoring momentum confirmation.</p><small>Sample event</small></section></div><div><i className="event-dot yellow"/><section><strong>Sage · SOL/USD</strong><p>No trade. Waiting for strategy conditions.</p><small>Sample event</small></section></div><div><i className="event-dot red"/><section><strong>Risk supervisor</strong><p>Live execution is locked. Paper mode enforced.</p><small>System policy</small></section></div></>}</div>
    <div className="safety-note"><ShieldCheck size={16}/><span><strong>{apiOnline?'Backend paper safety':'Demo safety guard'} enabled</strong><small>{apiOnline?'Public market data only. All orders and fills remain simulated.':'API offline; no exchange execution or real orders.'}</small></span></div>
