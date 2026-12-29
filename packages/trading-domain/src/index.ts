@@ -62,7 +62,7 @@ export const PAPER_STRATEGY_NAMES = [
 type StrategyKey = 'trend'|'momentum'|'mean-reversion'|'breakout'|'volatility'|'scalper'|'rsi';
 function strategyKey(strategy: string): StrategyKey {
   const normalized = strategy.trim().toLowerCase();
-  if (normalized === 'trend following' || normalized === 'trend confirmation') return 'trend';
+  if (normalized === 'trend following' || normalized === 'trend confirmation' || normalized === 'ema trend') return 'trend';
   if (normalized === 'momentum') return 'momentum';
   if (normalized === 'mean reversion') return 'mean-reversion';
   if (normalized === 'breakout') return 'breakout';
