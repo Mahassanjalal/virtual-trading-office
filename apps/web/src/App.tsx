@@ -3,7 +3,7 @@ import { ContactShadows, Environment, Html, OrbitControls } from '@react-three/d
 import { Activity, Bot, CircleDollarSign, Gauge, Pause, Play, ShieldCheck, VolumeX } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import BacktestPanel from './BacktestPanel';
-import { AgentConfigPanel } from './AgentConfigPanel';
+import { AgentConfigPanel } from './AgentConfigPanel';\nimport { AgentCreationPanel } from './AgentCreationPanel';
 import { OrdersPanel } from './OrdersPanel';
 import { ResearchPanel } from './ResearchPanel';
 import MarketChart from './MarketChart';
