@@ -51,5 +51,8 @@ export const vtoApi={
  reviewResearchProposal:(id:string,decision:'approve'|'reject',comment?:string)=>postJson<ApiResearchProposal>('/research/proposals/'+encodeURIComponent(id)+'/'+decision,{comment}),
  deployResearchProposal:(id:string)=>post<ApiResearchProposal>('/research/proposals/'+encodeURIComponent(id)+'/deploy-paper'),
  runBacktest:(input:{strategy:string;candles:{timestamp:string;open:number;high:number;low:number;close:number;volume?:number}[];options?:{startingCashUsd?:number;feeRate?:number;slippageBps?:number;positionFraction?:number;warmupCandles?:number}})=>postJson<BacktestResult>('/backtests',input),
- submitOrder:(input:{symbol:string;side:'BUY'|'SELL';quantity:number;limitPrice:number;idempotencyKey:string;orderType:'MARKET'|'LIMIT';timeInForce:'IOC'|'GTC'})=>postJson<ApiPaperOrder>('/orders',input),\n cancelOrder:(id:string,reason='Cancelled from paper workstation')=>postJson<ApiPaperOrder>('/orders/'+encodeURIComponent(id)+'/cancel',{reason}),\n fillOrder:(id:string,input:{quantity:number;referencePrice:number})=>postJson<ApiPaperOrder>('/orders/'+encodeURIComponent(id)+'/fills',input),\n setAgentStatus:(id:string,status:ApiAgent['status'])=>patch<ApiAgent>('/agents/'+id+'/status',{status}),
+ submitOrder:(input:{symbol:string;side:'BUY'|'SELL';quantity:number;limitPrice:number;idempotencyKey:string;orderType:'MARKET'|'LIMIT';timeInForce:'IOC'|'GTC'})=>postJson<ApiPaperOrder>('/orders',input),
+ cancelOrder:(id:string,reason='Cancelled from paper workstation')=>postJson<ApiPaperOrder>('/orders/'+encodeURIComponent(id)+'/cancel',{reason}),
+ fillOrder:(id:string,input:{quantity:number;referencePrice:number})=>postJson<ApiPaperOrder>('/orders/'+encodeURIComponent(id)+'/fills',input),
+ setAgentStatus:(id:string,status:ApiAgent['status'])=>patch<ApiAgent>('/agents/'+id+'/status',{status}),
 };
