@@ -1,5 +1,5 @@
 const API_BASE=import.meta.env.VITE_API_BASE_URL??'http://localhost:3000/api/v1';
-export interface ApiAgent{id:string;name:string;symbol:string;strategy:string;status:'ACTIVE'|'WATCHING'|'PAUSED'|'STOPPED';riskBudgetUsd:number;}
+export interface ApiAgent{id:string;name:string;symbol:string;strategy:string;strategyParameters:Record<string,number>;strategyConfigVersion:number;status:'ACTIVE'|'WATCHING'|'PAUSED'|'STOPPED';riskBudgetUsd:number;}
 export interface ApiPosition{agentId?:string;symbol:string;quantity:number;averageEntryPrice:number;markPrice:number;marketValueUsd:number;unrealizedPnlUsd:number;}
 export interface ApiPortfolio{mode:'PAPER';currency:'USD';startingCash:number;cash:number;equity:number;realizedPnl:number;unrealizedPnl:number;fees:number;openPositions:number;ordersToday:number;dailyLossLimitUsd:number;positions:ApiPosition[];}
 export interface ApiEvent{id:string;type:string;agentId?:string;message:string;timestamp:string;source:'SYSTEM'|'PAPER_ENGINE';mode:'PAPER';}
@@ -58,5 +58,5 @@ export const vtoApi={
  submitOrder:(input:{symbol:string;side:'BUY'|'SELL';quantity:number;limitPrice:number;idempotencyKey:string;orderType:'MARKET'|'LIMIT';timeInForce:'IOC'|'GTC'})=>postJson<ApiPaperOrder>('/orders',input),
  cancelOrder:(id:string,reason='Cancelled from paper workstation')=>postJson<ApiPaperOrder>('/orders/'+encodeURIComponent(id)+'/cancel',{reason}),
  fillOrder:(id:string,input:{quantity:number;referencePrice:number})=>postJson<ApiPaperOrder>('/orders/'+encodeURIComponent(id)+'/fills',input),
- setAgentStatus:(id:string,status:ApiAgent['status'])=>patch<ApiAgent>('/agents/'+id+'/status',{status}),
+ setAgentStatus:(id:string,status:ApiAgent['status'])=>patch<ApiAgent>('/agents/'+id+'/status',{status}),\n updateAgentConfig:(id:string,input:{strategyParameters?:Record<string,number>;riskBudgetUsd?:number})=>patch<ApiAgent>('/agents/'+encodeURIComponent(id)+'/config',input),
 };
