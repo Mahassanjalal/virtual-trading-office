@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import BacktestPanel from './BacktestPanel';
 import { ResearchPanel } from './ResearchPanel';
 import MarketChart from './MarketChart';
-import { vtoApi, type ApiAgent, type ApiAutomationStatus, type ApiEvent, type ApiHealth, type ApiMarketSnapshot, type ApiPortfolio } from './api';
+import { vtoApi, type ApiAgent, type ApiAutomationStatus, type ApiEvent, type ApiHealth, type ApiMarketSnapshot, type ApiPortfolio, type ApiRiskStatus } from './api';
 
 type AgentStatus = 'ACTIVE' | 'WATCHING' | 'PAUSED' | 'STOPPED';
 type Trader = { id:string; name:string; symbol:string; strategy:string; status:AgentStatus; pnl:number; riskBudgetUsd:number; color:string };
@@ -52,7 +52,7 @@ export default function App(){
  const [traders,setTraders]=useState<Trader[]>(demoTraders);
  const [selected,setSelected]=useState(demoTraders[0].id);
  const [localPaused,setLocalPaused]=useState(false);
- const [apiHealth,setApiHealth]=useState<ApiHealth|null>(null);
+ const [apiHealth,setApiHealth]=useState<ApiHealth|null>(null);\n const [apiRisk,setApiRisk]=useState<ApiRiskStatus|null>(null);
  const [portfolio,setPortfolio]=useState<ApiPortfolio|null>(null);
  const [apiEvents,setApiEvents]=useState<ApiEvent[]>([]);
  const [apiOnline,setApiOnline]=useState(false);
@@ -71,9 +71,9 @@ export default function App(){
  useEffect(()=>{
   let mounted=true;
   const refresh=async()=>{try{
-   const [health,agents,account,events,quotes,runner]=await Promise.all([vtoApi.health(),vtoApi.agents(),vtoApi.portfolio(),vtoApi.events(),vtoApi.market(),vtoApi.automation()]);
+   const [health,risk,agents,account,events,quotes,runner]=await Promise.all([vtoApi.health(),vtoApi.riskStatus(),vtoApi.agents(),vtoApi.portfolio(),vtoApi.events(),vtoApi.market(),vtoApi.automation()]);
    if(!mounted)return;
-   setApiHealth(health);setPortfolio(account);setApiEvents(events);setMarket(quotes);setAutomation(runner);setTraders(agents.map(mapAgent));setApiOnline(true);
+   setApiHealth(health);setApiRisk(risk);setPortfolio(account);setApiEvents(events);setMarket(quotes);setAutomation(runner);setTraders(agents.map(mapAgent));setApiOnline(true);
   }catch{if(mounted)setApiOnline(false);}};
   void refresh();const timer=window.setInterval(()=>void refresh(),5000);
   return()=>{mounted=false;window.clearInterval(timer);};
@@ -82,12 +82,12 @@ export default function App(){
  async function signIn(event:FormEvent){event.preventDefault();setAuthLoading(true);setAuthError(null);try{const session=await vtoApi.login(authEmail,authPassword,authAccountId.trim()||undefined);setAuthToken(sessionStorage.getItem('vto_access_token')??'');setAuthRole(session.user.role);setAuthUserId(session.user.userId);setAuthAccountId(session.user.accountId);setAuthPassword('');setAccountNotice(null);}catch(error){setAuthError(error instanceof Error?error.message:'Sign in failed');}finally{setAuthLoading(false);}}
  async function signOut(){try{await vtoApi.logout();}finally{setAuthToken('');setAuthRole('');setAuthUserId('');setApiOnline(false);}}
  async function createPaperAccount(){try{setActionError(null);const account=await vtoApi.createPaperAccount();setAuthAccountId(account.accountId);setAccountNotice('New paper account created. Sign in again using this account ID: '+account.accountId);await signOut();}catch(error){setActionError(error instanceof Error?error.message:'Account provisioning failed');}}
- const paused=apiOnline&&apiHealth?apiHealth.killSwitchActive:localPaused;
+ const paused=apiOnline&&apiRisk?apiRisk.active:localPaused;
  const totalPnl=portfolio?portfolio.equity-portfolio.startingCash:demoTraders.reduce((sum,t)=>sum+t.pnl,0);
  const equity=portfolio?.equity??10381.21;
  const returnPct=portfolio?((portfolio.equity-portfolio.startingCash)/portfolio.startingCash)*100:3.81;
  const runningCount=apiOnline?traders.filter(t=>t.status==='ACTIVE').length:5;
- async function togglePause(){if(apiOnline){try{if(paused)await vtoApi.resume();else await vtoApi.killSwitch();const health=await vtoApi.health();setApiHealth(health);}catch{setLocalPaused(!localPaused);}}else setLocalPaused(!localPaused);}
+ async function togglePause(){if(apiOnline){try{setActionError(null);if(paused)await vtoApi.resume();else await vtoApi.killSwitch();setApiRisk(await vtoApi.riskStatus());}catch(error){setActionError(error instanceof Error?error.message:'Risk action failed');}}else setLocalPaused(!localPaused);}
  async function toggleAutomation(){try{setActionError(null);const next=automation?.running?await vtoApi.stopAutomation():await vtoApi.startAutomation();setAutomation(next);}catch(error){setActionError(error instanceof Error?error.message:'Automation action failed');}}
  async function toggleAgent(){try{setActionError(null);const next=current.status==='ACTIVE'?'PAUSED':'ACTIVE';await vtoApi.setAgentStatus(current.id,next);setTraders((await vtoApi.agents()).map(mapAgent));}catch(error){setActionError(error instanceof Error?error.message:'Agent status update failed');}}
  if(!authToken)return <main className="app-shell" style={{minHeight:'100vh',display:'grid',placeItems:'center',background:'#0b1220',color:'#e5edf7'}}><form onSubmit={signIn} style={{width:'min(420px,92vw)',padding:32,border:'1px solid #334155',borderRadius:18,background:'#111c2e',display:'grid',gap:14,boxShadow:'0 24px 80px #0008'}}><div style={{fontSize:12,letterSpacing:2,color:'#65d6b4'}}>VIRTUAL TRADING OFFICE</div><h1 style={{margin:0,fontSize:24}}>Sign in to your paper account</h1><p style={{margin:0,color:'#9fb0c4',fontSize:13}}>Authentication is required. Use the owner credentials configured with VTO_BOOTSTRAP_ADMIN_EMAIL and VTO_BOOTSTRAP_ADMIN_PASSWORD.</p><label style={{display:'grid',gap:6,fontSize:13}}>Email<input type="email" required autoComplete="username" value={authEmail} onChange={e=>setAuthEmail(e.target.value)} style={{padding:12,borderRadius:8,border:'1px solid #40516a',background:'#0b1423',color:'#fff'}}/></label><label style={{display:'grid',gap:6,fontSize:13}}>Paper account ID <small style={{color:'#8293a9'}}>Leave blank to use the default account.</small><input type="text" value={authAccountId} onChange={e=>setAuthAccountId(e.target.value)} placeholder="default-paper or paper-[UUID]" style={{padding:12,borderRadius:8,border:'1px solid #40516a',background:'#0b1423',color:'#fff'}}/></label><label style={{display:'grid',gap:6,fontSize:13}}>Password<input type="password" required autoComplete="current-password" value={authPassword} onChange={e=>setAuthPassword(e.target.value)} style={{padding:12,borderRadius:8,border:'1px solid #40516a',background:'#0b1423',color:'#fff'}}/></label>{accountNotice&&<p style={{margin:0,color:'#65d6b4',fontSize:13}}>{accountNotice}</p>}{authError&&<p role="alert" style={{margin:0,color:'#fb7185',fontSize:13}}>{authError}</p>}<button disabled={authLoading} type="submit" style={{padding:12,border:0,borderRadius:8,background:'#4fd1ae',color:'#092019',fontWeight:700,cursor:'pointer'}}>{authLoading?'Signing in…':'Sign in'}</button><small style={{color:'#8293a9'}}>Paper mode only · No broker connection · No real orders</small></form></main>;
