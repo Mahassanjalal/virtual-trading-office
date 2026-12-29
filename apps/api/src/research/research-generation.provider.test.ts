@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ResearchGenerationProvider } from './research-generation.provider';
 
 const validDraft = {
-  strategyName: 'Conservative momentum',
+  strategyName: 'Momentum',
   thesis: 'A testable momentum hypothesis that must be evaluated out of sample.',
   parameters: { lookback: 20, threshold: 0.02, allowShort: false },
   riskAssessment: { maxRiskUsd: 100, maxDrawdownPct: 8 },
@@ -42,7 +42,7 @@ describe('ResearchGenerationProvider', () => {
       symbol: 'BTC/USD', timeframe: '1h', evidenceUrls: ['https://example.com/research'],
     });
 
-    expect(result.draft.strategyName).toBe('Conservative momentum');
+    expect(result.draft.strategyName).toBe('Momentum');
     expect(result.draft.evidenceIndices).toEqual([0]);
     expect(result.inputTokens).toBe(100);
     expect(result.outputTokens).toBe(50);
@@ -91,5 +91,17 @@ describe('ResearchGenerationProvider', () => {
       researchBrief: 'Evaluate a conservative trend-following hypothesis using the supplied source.',
       symbol: 'BTC/USD', timeframe: '1h', evidenceUrls: [],
     })).rejects.toMatchObject({ code: 'INVALID_MODEL_SCHEMA' });
+  });
+
+  it('rejects strategy names that the paper engine does not implement',async()=>{
+    vi.stubGlobal('fetch',vi.fn(async()=>new Response(JSON.stringify({
+      choices:[{message:{content:JSON.stringify({...validDraft,strategyName:'Autonomous neural arbitrage'})}}],
+      usage:{prompt_tokens:1,completion_tokens:1},
+    }),{status:200})));
+    const provider=new ResearchGenerationProvider();
+    await expect(provider.generate({
+      researchBrief:'Evaluate a cautious strategy hypothesis and use the supplied source for review.',
+      symbol:'BTC/USD',timeframe:'1h',evidenceUrls:[],
+    })).rejects.toMatchObject({code:'INVALID_MODEL_SCHEMA'});
   });
 });
