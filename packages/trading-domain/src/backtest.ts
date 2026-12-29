@@ -1,5 +1,5 @@
 import type { StrategySignal } from '@vto/contracts';
-import { evaluateStrategy, type StrategyParameters } from './index';
+import { evaluateStrategy, validateStrategyParameters, type StrategyParameters } from './index';
 
 export interface BacktestCandle { timestamp: string; open: number; high: number; low: number; close: number; volume?: number; }
 export interface BacktestOptions { startingCashUsd?: number; feeRate?: number; slippageBps?: number; positionFraction?: number; warmupCandles?: number; strategyParameters?: StrategyParameters; }
@@ -41,7 +41,7 @@ export function runBacktest(strategy: string, candles: BacktestCandle[], options
     equityCurve.push(equity);
     if (quantity > 0) exposureBars++;
     if (i < warmup || i === candles.length-1) continue;
-    const signal: StrategySignal = evaluateStrategy(strategy, closes.slice(0,i+1), options.strategyParameters);
+    const signal: StrategySignal = evaluateStrategy(strategy, closes.slice(0,i+1), strategyParameters);
     if (signal.action === 'BUY' && quantity === 0) {
       const fill = candles[i+1].open * (1+slippage);
       const budget = cash * positionFraction;
