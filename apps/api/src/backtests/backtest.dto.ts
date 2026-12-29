@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsISO8601, IsNumber, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsISO8601, IsNumber, IsOptional, IsString, IsObject, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 
 export class BacktestCandleDto {
   @IsISO8601()
@@ -36,6 +36,9 @@ export class BacktestOptionsDto {
 
   @IsOptional() @Type(() => Number) @IsNumber() @Min(21) @Max(20000)
   warmupCandles?: number;
+
+  @IsOptional() @IsObject()
+  strategyParameters?: Record<string,number>;
 }
 
 export class RunBacktestDto {

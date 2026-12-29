@@ -10,33 +10,35 @@ A private, safety-first trading workstation prototype with a 3D virtual office, 
 - Public Binance BTC/USD, ETH/USD and SOL/USD quote polling with provider health and stale-feed detection.
 - Binance historical OHLC ingestion for 1m, 5m, 15m, 1h, 4h and 1d candles.
 - Exchange OHLC candlestick chart and Socket.IO live tick updates with automatic browser reconnection and REST fallback.
-- Deterministic EMA, momentum, RSI/mean-reversion, breakout and volatility strategies; paper runner requires explicit operator start.
+- Deterministic EMA, momentum, RSI/mean-reversion, breakout and volatility strategies with validated per-agent parameters, audited immutable config revisions, agent creation/config editor/history UI and shared automation/backtest evaluator; paper runner requires explicit operator start.
 - Long-only paper orders with allowlists, notional/order/loss checks, idempotency, fees, fixed spread and slippage.
-- When PostgreSQL is configured, normalized transactional writes for paper orders, fills, cash balances, ledger entries, positions and historical OHLC candles. Account balance row locking serializes account writes; database uniqueness enforces account-scoped idempotency.
-- Scheduled Binance OHLC ingestion for supported candle intervals, normalized provider-health state, and an on-demand backfill endpoint.
+- PostgreSQL transactions for paper orders, fills, cash balances, ledger entries and positions, with account-row locking and account-scoped idempotency.
+- Account-keyed portfolio, position, fee, P&L, order-count, event and kill-switch state; account snapshots refresh from PostgreSQL before risk decisions and automation cycles.
+- Owner-only paper-account provisioning, membership-based login/account selection, member assignment/revocation and route-level RBAC.
+- Account-scoped order caches, backtest histories, normalized reconciliation and per-account automation leases.
+- GTC limit paper orders with pending/partial/filled/cancelled/rejected states, transactional fill/ledger/position updates and deterministic partial-liquidity matching.
+- Scheduled candle ingestion, bounded gap repair, secondary public Binance endpoint fallback and PostgreSQL LISTEN/NOTIFY market WebSocket fan-out.
 - Walk-forward out-of-sample evaluation with sequential folds, compounded returns and buy-and-hold benchmark comparison.
-- Broker-independent `INTERNAL_SIMULATOR` paper execution adapter with adverse spread/slippage and explicit fail-closed behavior if `LIVE_TRADING_ENABLED=true`.
-- PostgreSQL-backed bearer sessions with scrypt password hashing, 12-hour expiry, revocation, bootstrap owner and role-gated API operations.
-- Human-governed strategy proposals with independent approval/rejection, append-only audit events and paper deployment that creates a PAUSED agent.
-- GTC limit paper orders with pending/partial/filled/cancelled/rejected states, transactional fill/ledger/position updates and deterministic partial-liquidity matching while automation is operator-started.
-- PostgreSQL LISTEN/NOTIFY market WebSocket fan-out, readiness checks and Prometheus-format metrics.
-- Scheduled candle gap repair (up to 1,000 candles per run) and secondary public Binance data endpoint fallback.
-- Ordered SQL migrations with legacy JSONB paper-account balance/position/order backfill.
-- Without PostgreSQL, the app uses an in-memory development fallback. With PostgreSQL, agent registry and event journal still use JSONB snapshots; the global kill switch is also stored in the normalized paper-account row.
+- Append-only audit events for authentication, membership changes, research proposals and governance actions.
+- Human-governed strategy proposals with independent approval/rejection and paper deployment that creates a PAUSED agent.
+- AI-assisted strategy proposal generation through an allowlisted OpenAI-compatible provider, strict output validation, token/cost metadata, failure audit, account-level daily/concurrency budgets and mandatory independent human approval.
+- Prometheus-format operational metrics and readiness checks.
+- Latest PR #3 CI passed build, typecheck, lint and PostgreSQL 16-backed tests, including the AI research provider and governance tests.
 
 ## Important limitations
-- PostgreSQL trading writes currently target one seeded account, `default-paper`. Users and roles are scoped to that single workspace; multi-account creation and cross-account isolation are not yet implemented.
-- Agent registry and event journal still use snapshot persistence. The global kill switch is stored in the normalized account row and mirrored in the snapshot. The normalized trading repository is not yet a complete replacement for all application persistence.
-- GTC orders use a simplified simulated-liquidity model (up to 25% of remaining quantity per automation cycle), not exchange depth, queue priority or realistic market impact. Manual paper fills are also supported.
-- Scheduled OHLC ingestion is enabled when PostgreSQL is configured; gap repair, historical pagination/backfill and provider failover remain outstanding.
-- Market WebSocket events fan out through PostgreSQL LISTEN/NOTIFY. Metrics are basic process/application counters; distributed tracing, alert routing and SLO dashboards remain outstanding.
-- The proposal workflow is human-submitted; autonomous LLM research generation, prompt-evaluation pipelines and tool orchestration are not implemented. Multi-account isolation, normalized agent/event repositories, deep historical pagination and overfit diagnostics remain outstanding.
-- Research proposals cannot submit orders. Paper deployment creates a PAUSED agent; an authorized operator must activate it and start automation. No broker adapter, broker credentials or real-money order route exists; live trading remains disabled.
+- Paper-only. No broker adapter, broker credentials, broker order route or real-money execution. `LIVE_TRADING_ENABLED=false` remains mandatory.
+- GTC orders use a simplified simulated-liquidity model (up to 25% of remaining quantity per automation cycle), not exchange depth, queue priority, latency or realistic market impact.
+- Market WebSocket events contain public market data only. Private account-event WebSocket delivery is not implemented.
+- Metrics are basic process/application counters; distributed tracing, structured logs, alert routing and SLO dashboards remain outstanding.
+- AI research generation creates a proposal only. It does not approve, deploy, activate agents or submit orders. Evidence URLs are user-supplied references and are not independently fetched or verified. Model evaluation and prompt red-team pipelines remain outstanding. AI proposal parameters are not automatically translated into runtime strategy config; manual agent API creation supports validated strategy-specific config.
+- Provider token cost is only estimated when both input and output per-million token rates are configured.
+- Deep historical pagination/backfill and comprehensive provider failover testing remain outstanding.
 
 ## Local development
 Prerequisites: Node.js 22 LTS and pnpm 9.
 
 ```bash
+cp .env.example .env
 pnpm install
 docker compose up -d postgres redis
 pnpm dev:api
@@ -61,4 +63,4 @@ pnpm build
 - [API reference](apps/api/README.md)
 - [Coding agent instructions](AGENTS.md)
 
-GitHub Actions CI is enabled for pull requests and pushes to `main` and the feature branch. It runs build, typecheck, lint and tests against PostgreSQL 16. The repository currently has no pnpm lockfile, so CI installs from the workspace manifests without frozen-lockfile enforcement.
+GitHub Actions runs build, typecheck, lint and tests against PostgreSQL 16 for pull requests.

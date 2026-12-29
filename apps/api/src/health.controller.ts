@@ -33,12 +33,13 @@ export class HealthController {
   }
 
   @Get('ready')
-  readiness() {
+  async readiness() {
     const market = this.market.getSnapshot();
+    const postgresReady = await this.persistence.checkHealth();
     return {
-      ready: this.persistence.isEnabled() && this.market.isFresh(),
+      ready: postgresReady && this.market.isFresh(),
       dependencies: {
-        postgres: this.persistence.isEnabled() ? 'ready' : 'unavailable',
+        postgres: postgresReady ? 'ready' : 'unavailable',
         marketData: market.status === 'RUNNING' ? 'ready' : 'degraded',
       },
       mode: 'PAPER',
@@ -48,9 +49,13 @@ export class HealthController {
 
   @Roles('OWNER','ADMIN')
   @Get('metrics')
-  metrics(@Res() response: Response): void {
+  async metrics(@Res() response: Response): Promise<void> {
     const market = this.market.getSnapshot();
-    const automation = this.automation.status();
+    const automation = this.automation.operationalMetrics();
+    const runnerMetrics = automation.length ? automation : [{
+      accountId: 'default-paper', running: false, cycles: 0, signals: 0, ordersSubmitted: 0,
+    }];
+    await Promise.all(runnerMetrics.map(runner => this.office.refreshAccount(runner.accountId)));
     const memory = process.memoryUsage();
     const lines = [
       '# HELP vto_up API process health.',
@@ -71,18 +76,21 @@ export class HealthController {
       '# HELP vto_market_ticks_total Sampled market ticks by symbol.',
       '# TYPE vto_market_ticks_total counter',
       ...market.quotes.map(quote => `vto_market_ticks_total{symbol="${quote.symbol}"} ${quote.tickCount}`),
-      '# HELP vto_automation_running Whether the operator-started paper runner is active.',
+      '# HELP vto_automation_running Whether an account paper runner is active.',
       '# TYPE vto_automation_running gauge',
-      `vto_automation_running ${automation.running ? 1 : 0}`,
+      ...runnerMetrics.map(runner => `vto_automation_running{account_id="${escapePrometheusLabel(runner.accountId)}"} ${runner.running ? 1 : 0}`),
       '# HELP vto_automation_cycles_total Completed paper strategy cycles.',
       '# TYPE vto_automation_cycles_total counter',
-      `vto_automation_cycles_total ${automation.cycles}`,
+      ...runnerMetrics.map(runner => `vto_automation_cycles_total{account_id="${escapePrometheusLabel(runner.accountId)}"} ${runner.cycles}`),
+      '# HELP vto_automation_signals_total Strategy signals observed by each paper runner.',
+      '# TYPE vto_automation_signals_total counter',
+      ...runnerMetrics.map(runner => `vto_automation_signals_total{account_id="${escapePrometheusLabel(runner.accountId)}"} ${runner.signals}`),
       '# HELP vto_automation_orders_submitted_total Simulated paper orders submitted.',
       '# TYPE vto_automation_orders_submitted_total counter',
-      `vto_automation_orders_submitted_total ${automation.ordersSubmitted}`,
-      '# HELP vto_kill_switch_active Global paper kill switch state.',
+      ...runnerMetrics.map(runner => `vto_automation_orders_submitted_total{account_id="${escapePrometheusLabel(runner.accountId)}"} ${runner.ordersSubmitted}`),
+      '# HELP vto_kill_switch_active Account paper kill switch state.',
       '# TYPE vto_kill_switch_active gauge',
-      `vto_kill_switch_active ${this.office.isKillSwitchActive() ? 1 : 0}`,
+      ...runnerMetrics.map(runner => `vto_kill_switch_active{account_id="${escapePrometheusLabel(runner.accountId)}"} ${this.office.isKillSwitchActive(runner.accountId) ? 1 : 0}`),
       '# HELP process_uptime_seconds Process uptime in seconds.',
       '# TYPE process_uptime_seconds gauge',
       `process_uptime_seconds ${Math.floor(process.uptime())}`,
@@ -96,4 +104,8 @@ export class HealthController {
     response.setHeader('Content-Type','text/plain; version=0.0.4; charset=utf-8');
     response.send(lines.join('\n')+'\n');
   }
+}
+
+function escapePrometheusLabel(value: string): string {
+  return value.replace(/\\/g,'\\\\').replace(/"/g,'\\"').replace(/\n/g,'\\n');
 }

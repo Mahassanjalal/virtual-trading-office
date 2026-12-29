@@ -1,5 +1,5 @@
 const API_BASE=import.meta.env.VITE_API_BASE_URL??'http://localhost:3000/api/v1';
-export interface ApiAgent{id:string;name:string;symbol:string;strategy:string;status:'ACTIVE'|'WATCHING'|'PAUSED'|'STOPPED';riskBudgetUsd:number;}
+export interface ApiAgent{id:string;name:string;symbol:string;strategy:string;strategyParameters:Record<string,number>;strategyConfigVersion:number;status:'ACTIVE'|'WATCHING'|'PAUSED'|'STOPPED';riskBudgetUsd:number;}
 export interface ApiPosition{agentId?:string;symbol:string;quantity:number;averageEntryPrice:number;markPrice:number;marketValueUsd:number;unrealizedPnlUsd:number;}
 export interface ApiPortfolio{mode:'PAPER';currency:'USD';startingCash:number;cash:number;equity:number;realizedPnl:number;unrealizedPnl:number;fees:number;openPositions:number;ordersToday:number;dailyLossLimitUsd:number;positions:ApiPosition[];}
 export interface ApiEvent{id:string;type:string;agentId?:string;message:string;timestamp:string;source:'SYSTEM'|'PAPER_ENGINE';mode:'PAPER';}
@@ -10,24 +10,64 @@ export interface ApiMarketQuote{symbol:string;price:number;change24hPct:number;s
 export interface ApiMarketSnapshot{source:ApiMarketSource;status:'CONNECTING'|'RUNNING'|'STALE';tickIntervalMs:number;quotes:ApiMarketQuote[];lastUpdatedAt:string;lastError?:string;}
 export interface ApiAutomationStatus{running:boolean;mode:'PAPER';marketSource:ApiMarketSource;intervalMs:number;cycles:number;signals:number;ordersSubmitted:number;lastCycleAt?:string;lastError?:string;}
 export interface ApiHealth{status:'ok'|'degraded';mode:'PAPER';liveTradingEnabled:false;killSwitchActive:boolean;uptimeSeconds:number;storage:'IN_MEMORY'|'POSTGRES';}
+export interface ApiRiskStatus{active:boolean;mode:'PAPER';accountId:string;}
 const TOKEN_KEY='vto_access_token';
+export class ApiRequestError extends Error{constructor(message:string,readonly status:number){super(message);this.name='ApiRequestError';}}
+function clearStoredSession():void{try{if(typeof sessionStorage!=='undefined'){sessionStorage.removeItem(TOKEN_KEY);sessionStorage.removeItem('vto_account_id');sessionStorage.removeItem('vto_role');sessionStorage.removeItem('vto_user_id');}}catch{/* session storage may be unavailable */}}
+async function responseError(response:Response):Promise<ApiRequestError>{const body=typeof response.json==='function'?await response.json().catch(()=>null) as {message?:string|string[]}|null:null;const message=Array.isArray(body?.message)?body.message.join('; '):body?.message??('VTO API '+response.status+' '+response.statusText);return new ApiRequestError(message,response.status);}
 function readToken():string|null{try{return typeof sessionStorage==='undefined'?null:sessionStorage.getItem(TOKEN_KEY);}catch{return null;}}
 function writeToken(token:string|null):void{try{if(typeof sessionStorage!=='undefined'){if(token)sessionStorage.setItem(TOKEN_KEY,token);else sessionStorage.removeItem(TOKEN_KEY);}}catch{/* storage may be disabled; token remains unavailable on reload */}}
 function authHeaders(extra:Record<string,string>={}):Record<string,string>{const token=readToken();return {...extra,...(token?{Authorization:'Bearer '+token}:{})};}
-async function get<T>(path:string):Promise<T>{const r=await fetch(API_BASE+path,{headers:authHeaders({Accept:'application/json'})});if(!r.ok)throw new Error('VTO API '+r.status+' '+r.statusText);return r.json() as Promise<T>;}
-async function post<T>(path:string):Promise<T>{const r=await fetch(API_BASE+path,{method:'POST',headers:authHeaders()});if(!r.ok)throw new Error('VTO API '+r.status+' '+r.statusText);return r.json() as Promise<T>;}
-async function postJson<T>(path:string,body:unknown):Promise<T>{const r=await fetch(API_BASE+path,{method:'POST',headers:authHeaders({'Content-Type':'application/json',Accept:'application/json'}),body:JSON.stringify(body)});if(!r.ok){const d=await r.json().catch(()=>null) as {message?:string|string[]}|null;throw new Error(Array.isArray(d?.message)?d.message.join('; '):d?.message??('VTO API '+r.status+' '+r.statusText));}return r.json() as Promise<T>;}
-async function patch<T>(path:string,body:unknown):Promise<T>{const r=await fetch(API_BASE+path,{method:'PATCH',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify(body)});if(!r.ok)throw new Error('VTO API '+r.status+' '+r.statusText);return r.json() as Promise<T>;}
+async function get<T>(path:string):Promise<T>{const r=await fetch(API_BASE+path,{headers:authHeaders({Accept:'application/json'})});if(!r.ok)throw await responseError(r);return r.json() as Promise<T>;}
+async function post<T>(path:string):Promise<T>{const r=await fetch(API_BASE+path,{method:'POST',headers:authHeaders()});if(!r.ok)throw await responseError(r);return r.json() as Promise<T>;}
+async function postJson<T>(path:string,body:unknown):Promise<T>{const r=await fetch(API_BASE+path,{method:'POST',headers:authHeaders({'Content-Type':'application/json',Accept:'application/json'}),body:JSON.stringify(body)});if(!r.ok)throw await responseError(r);return r.json() as Promise<T>;}
+async function patch<T>(path:string,body:unknown):Promise<T>{const r=await fetch(API_BASE+path,{method:'PATCH',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify(body)});if(!r.ok)throw await responseError(r);return r.json() as Promise<T>;}
+export type ApiOrderStatus='PENDING'|'PARTIALLY_FILLED'|'FILLED'|'CANCELLED'|'REJECTED';
+export interface ApiPaperOrder {
+ id:string;proposal:{agentId?:string;symbol:string;side:'BUY'|'SELL';quantity:number;limitPrice:number;idempotencyKey:string;orderType?:'MARKET'|'LIMIT';timeInForce?:'IOC'|'GTC'|'FOK'};
+ status:ApiOrderStatus;mode:'PAPER';notionalUsd:number;feesUsd:number;fillPrice:number|null;filledQuantity?:number;
+ risk:{approved:boolean;reasons:string[];checkedAt:string};createdAt:string;
+}
+export type ApiRole='OWNER'|'ADMIN'|'OPERATOR'|'RESEARCHER'|'VIEWER';
+export interface ApiAccountMember{userId:string;email:string;role:ApiRole;isActive:boolean;}
+export interface ApiMembershipMutation{userId:string;email:string;role:ApiRole;accountId:string;}
+export interface ApiStrategyConfigRevision{configVersion:number;strategyParameters:Record<string,number>;riskBudgetUsd:number;changedByUserId?:string;createdAt:string;}
+export interface ApiResearchProposal {
+ proposalId:string;strategyName:string;symbol:string;timeframe:string;
+ parameters:Record<string,number|string|boolean>;thesis:string;evidence:string[];
+ riskAssessment:Record<string,number|string|boolean>;
+ status:'PROPOSED'|'APPROVED'|'REJECTED'|'DEPLOYED'|'ARCHIVED';
+ createdBy:string;reviewedBy?:string;reviewedAt?:string;deploymentMode:'PAPER';
+ createdAt:string;updatedAt:string;
+ generation?:{runId:string;provider:'openai-compatible';model:string;promptVersion:string;inputTokens:number;outputTokens:number;estimatedCostUsd:number|null};
+ requiresIndependentHumanApproval?:boolean;activationRequired?:boolean;
+}
 export interface BacktestResult{runId:string;createdAt:string;strategy:string;candles:number;trades:{side:'BUY'|'SELL';timestamp:string;price:number;quantity:number;feeUsd:number;pnlUsd:number}[];startingCashUsd:number;endingEquityUsd:number;totalReturnPct:number;maxDrawdownPct:number;winRatePct:number;profitFactor:number|null;feesUsd:number;exposurePct:number;assumptions:string[];}
 export interface ApiSession{accessToken:string;tokenType:'Bearer';expiresAt:string;user:{userId:string;accountId:string;email:string;role:'OWNER'|'ADMIN'|'OPERATOR'|'RESEARCHER'|'VIEWER'};}
 export const vtoApi={
- login:async(email:string,password:string)=>{const session=await postJson<ApiSession>('/auth/login',{email,password});writeToken(session.accessToken);return session;},
- logout:async()=>{try{await post<{success:boolean}>('/auth/logout');}finally{sessionStorage.removeItem(TOKEN_KEY);}},
- health:()=>get<ApiHealth>('/health'),killSwitch:()=>post<{active:true;message:string}>('/risk/kill-switch'),resume:()=>post<{active:false;message:string}>('/risk/resume'),
- agents:()=>get<ApiAgent[]>('/agents'),portfolio:()=>get<ApiPortfolio>('/portfolio'),events:()=>get<ApiEvent[]>('/events'),market:()=>get<ApiMarketSnapshot>('/market'),
+ login:async(email:string,password:string,accountId?:string)=>{const session=await postJson<ApiSession>('/auth/login',{email,password,...(accountId?{accountId}:{})});writeToken(session.accessToken);try{sessionStorage.setItem('vto_account_id',session.user.accountId);sessionStorage.setItem('vto_role',session.user.role);sessionStorage.setItem('vto_user_id',session.user.userId);}catch{}return session;},
+ createPaperAccount:()=>post<{accountId:string;mode:'PAPER';currency:'USD';startingCash:number}>('/auth/accounts'),
+ accountMembers:()=>get<ApiAccountMember[]>('/auth/members'),
+ createUser:(input:{email:string;password:string;role:ApiRole})=>postJson<ApiMembershipMutation>('/auth/users',input),
+ addAccountMember:(input:{email:string;role:ApiRole})=>postJson<ApiMembershipMutation>('/auth/members',input),
+ removeAccountMember:(userId:string)=>fetch(API_BASE+'/auth/members/'+encodeURIComponent(userId),{method:'DELETE',headers:authHeaders()}).then(async response=>{if(!response.ok)throw await responseError(response);return response.json() as Promise<{removed:true;userId:string;accountId:string}>;}),
+ clearSession:()=>{writeToken(null);clearStoredSession();},
+ logout:async()=>{try{await post<{success:boolean}>('/auth/logout');}finally{clearStoredSession();}},
+ health:()=>get<ApiHealth>('/health'),riskStatus:()=>get<ApiRiskStatus>('/risk/status'),killSwitch:()=>post<{active:true;message:string}>('/risk/kill-switch'),resume:()=>post<{active:false;message:string}>('/risk/resume'),
+ agents:()=>get<ApiAgent[]>('/agents'),
+ createAgent:(input:{name:string;symbol:string;strategy:string;strategyParameters?:Record<string,number>;riskBudgetUsd?:number})=>postJson<ApiAgent>('/agents',input),portfolio:()=>get<ApiPortfolio>('/portfolio'),events:()=>get<ApiEvent[]>('/events'),orders:()=>get<ApiPaperOrder[]>('/orders'),market:()=>get<ApiMarketSnapshot>('/market'),
  marketHistory:(symbol:string,limit=120)=>get<ApiMarketTick[]>('/market/'+symbol.replace('/','-')+'/history?limit='+limit),
  marketCandles:(symbol:string,timeframe:string,limit=500)=>get<{symbol:string;timeframe:string;candles:ApiMarketCandle[];updatedAt:string}>('/market/candles/provider?symbol='+encodeURIComponent(symbol)+'&timeframe='+encodeURIComponent(timeframe)+'&limit='+limit),
  automation:()=>get<ApiAutomationStatus>('/automation/status'),startAutomation:()=>post<ApiAutomationStatus>('/automation/start'),stopAutomation:()=>post<ApiAutomationStatus>('/automation/stop'),
- runBacktest:(input:{strategy:string;candles:{timestamp:string;open:number;high:number;low:number;close:number;volume?:number}[];options?:{startingCashUsd?:number;feeRate?:number;slippageBps?:number;positionFraction?:number;warmupCandles?:number}})=>postJson<BacktestResult>('/backtests',input),
+ researchProposals:()=>get<ApiResearchProposal[]>('/research/proposals'),
+ generateResearchProposal:(input:{researchBrief:string;symbol:string;timeframe:string;evidenceUrls?:string[]})=>postJson<ApiResearchProposal>('/research/proposals/generate',input),
+ reviewResearchProposal:(id:string,decision:'approve'|'reject',comment?:string)=>postJson<ApiResearchProposal>('/research/proposals/'+encodeURIComponent(id)+'/'+decision,{comment}),
+ deployResearchProposal:(id:string)=>post<ApiResearchProposal>('/research/proposals/'+encodeURIComponent(id)+'/deploy-paper'),
+ runBacktest:(input:{strategy:string;candles:{timestamp:string;open:number;high:number;low:number;close:number;volume?:number}[];options?:{startingCashUsd?:number;feeRate?:number;slippageBps?:number;positionFraction?:number;warmupCandles?:number;strategyParameters?:Record<string,number>}})=>postJson<BacktestResult>('/backtests',input),
+ submitOrder:(input:{symbol:string;side:'BUY'|'SELL';quantity:number;limitPrice:number;idempotencyKey:string;orderType:'MARKET'|'LIMIT';timeInForce:'IOC'|'GTC'})=>postJson<ApiPaperOrder>('/orders',input),
+ cancelOrder:(id:string,reason='Cancelled from paper workstation')=>postJson<ApiPaperOrder>('/orders/'+encodeURIComponent(id)+'/cancel',{reason}),
+ fillOrder:(id:string,input:{quantity:number;referencePrice:number})=>postJson<ApiPaperOrder>('/orders/'+encodeURIComponent(id)+'/fills',input),
  setAgentStatus:(id:string,status:ApiAgent['status'])=>patch<ApiAgent>('/agents/'+id+'/status',{status}),
+ updateAgentConfig:(id:string,input:{strategyParameters?:Record<string,number>;riskBudgetUsd?:number})=>patch<ApiAgent>('/agents/'+encodeURIComponent(id)+'/config',input),
+ agentConfigHistory:(id:string)=>get<ApiStrategyConfigRevision[]>('/agents/'+encodeURIComponent(id)+'/config/history'),
 };

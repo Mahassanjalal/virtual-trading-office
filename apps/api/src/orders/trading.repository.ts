@@ -2,8 +2,6 @@ import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { OrderProposal, PaperOrder, RiskDecision, TradingAgent } from '@vto/contracts';
 import { PersistenceService } from '../persistence/persistence.service';
-
-const ACCOUNT_ID = 'default-paper';
 interface OrderRow {
   order_id: string; agent_id: string | null; idempotency_key: string; symbol: string; side: 'BUY' | 'SELL';
   quantity: string; limit_price: string; fill_price: string | null; fees_usd: string;
@@ -36,7 +34,7 @@ export class TradingRepository {
 
   isEnabled(): boolean { return this.persistence.isEnabled(); }
 
-  async reconcileOrderState(accountId = accountId): Promise<void> {
+  async reconcileOrderState(accountId = 'default-paper'): Promise<void> {
     if (!this.isEnabled()) return;
     await this.persistence.transaction(async client => {
       // Rebuild aggregate order fill state from the immutable fill ledger on startup.
@@ -67,6 +65,36 @@ export class TradingRepository {
              OR o.average_fill_price IS DISTINCT FROM f.average_fill_price
              OR o.fees_usd IS DISTINCT FROM f.fees_usd)`,
         [accountId],
+      );
+    });
+  }
+
+  async reconcileAllOrderStates(): Promise<void> {
+    if (!this.isEnabled()) return;
+    await this.persistence.transaction(async client => {
+      await client.query(
+        `WITH fill_totals AS (
+           SELECT account_id,order_id,SUM(quantity) AS filled_quantity,
+             SUM(quantity*price)/NULLIF(SUM(quantity),0) AS average_fill_price,
+             SUM(fee_usd) AS fees_usd
+           FROM vto_order_fills GROUP BY account_id,order_id
+         )
+         UPDATE vto_orders o SET
+           filled_quantity=f.filled_quantity,
+           average_fill_price=f.average_fill_price,
+           fill_price=f.average_fill_price,
+           fees_usd=f.fees_usd,
+           status=CASE
+             WHEN o.status IN ('CANCELLED','REJECTED') THEN o.status
+             WHEN f.filled_quantity >= o.quantity THEN 'FILLED'
+             ELSE 'PARTIALLY_FILLED'
+           END,
+           updated_at=NOW()
+         FROM fill_totals f
+         WHERE o.account_id=f.account_id AND o.order_id=f.order_id
+           AND (o.filled_quantity IS DISTINCT FROM f.filled_quantity
+             OR o.average_fill_price IS DISTINCT FROM f.average_fill_price
+             OR o.fees_usd IS DISTINCT FROM f.fees_usd)`,
       );
     });
   }
@@ -302,7 +330,7 @@ export class TradingRepository {
       const balance = await client.query<{cash_usd:string;kill_switch_active:boolean}>(
         'SELECT cash_usd::text,kill_switch_active FROM vto_account_balances WHERE account_id=$1 FOR UPDATE',[accountId]);
       if (!balance.rows[0]) throw new Error('Default paper account is not initialized.');
-      if (balance.rows[0].kill_switch_active) throw new Error('Global paper kill switch blocks pending-order fills.');
+      if (balance.rows[0].kill_switch_active) throw new Error('Account paper kill switch blocks pending-order fills.');
       const found = await client.query<OrderRow>(
         `SELECT order_id,agent_id,idempotency_key,symbol,side,quantity::text,limit_price::text,fill_price::text,
           fees_usd::text,status,risk_decision,created_at,filled_quantity::text

@@ -6,151 +6,311 @@ import { PersistenceService } from '../persistence/persistence.service';
 import { EventsRepository } from './events.repository';
 
 interface OfficeLedgerState {
-  killSwitchActive: boolean; cash: number; fees: number; realizedPnl: number; ordersToday: number;
-  positions: [string, number][]; averageEntry: [string, number][];
+  killSwitchActive: boolean;
+  startingCash: number;
+  cash: number;
+  fees: number;
+  realizedPnl: number;
+  ordersToday: number;
+  positions: [string, number][];
+  averageEntry: [string, number][];
 }
 
 @Injectable()
 export class OfficeService implements OnModuleInit {
-  private killSwitchActive = false;
-  private readonly events: OfficeEvent[] = [];
-  private cash = PAPER_STARTING_CASH_USD;
-  private fees = 0;
-  private realizedPnl = 0;
-  private ordersToday = 0;
-  private readonly positions = new Map<string, number>();
-  private readonly averageEntry = new Map<string, number>();
+  private readonly accountStates = new Map<string, OfficeLedgerState>();
+  private readonly events = new Map<string, OfficeEvent[]>();
   private readonly markPrices = new Map<string, number>();
   private readonly startedAt = Date.now();
+
   constructor(private readonly persistence: PersistenceService, private readonly eventRepository: EventsRepository) {}
+
+  private state(accountId = 'default-paper'): OfficeLedgerState {
+    let state = this.accountStates.get(accountId);
+    if (!state) {
+      state = {
+        killSwitchActive: false,
+        startingCash: PAPER_STARTING_CASH_USD,
+        cash: PAPER_STARTING_CASH_USD,
+        fees: 0,
+        realizedPnl: 0,
+        ordersToday: 0,
+        positions: [],
+        averageEntry: [],
+      };
+      this.accountStates.set(accountId, state);
+    }
+    return state;
+  }
+
+  private positions(accountId: string): Map<string, number> {
+    return new Map(this.state(accountId).positions);
+  }
+
+  private averageEntries(accountId: string): Map<string, number> {
+    return new Map(this.state(accountId).averageEntry);
+  }
+
   async onModuleInit(): Promise<void> {
-    const ledger = await this.persistence.load<OfficeLedgerState>('office.ledger');
-    if (ledger) {
-      this.killSwitchActive = ledger.killSwitchActive; this.cash = ledger.cash; this.fees = ledger.fees;
-      this.realizedPnl = ledger.realizedPnl; this.ordersToday = ledger.ordersToday;
-      ledger.positions.forEach(([key, value]) => this.positions.set(key, value));
-      ledger.averageEntry.forEach(([key, value]) => this.averageEntry.set(key, value));
-    } else await this.persistLedger();
+    const legacy = await this.persistence.load<OfficeLedgerState>('office.ledger');
+    if (legacy) this.accountStates.set('default-paper', { ...legacy, startingCash: legacy.startingCash ?? PAPER_STARTING_CASH_USD });
+
     if (this.persistence.isEnabled()) {
       const normalized = await this.persistence.transaction(async client => {
-        const balance = await client.query<{cash_usd:string;fees_usd:string;realized_pnl_usd:string;orders_today:number;kill_switch_active:boolean}>(
-          'SELECT cash_usd::text, fees_usd::text, realized_pnl_usd::text, orders_today, kill_switch_active FROM vto_account_balances WHERE account_id=$1',
-          ['default-paper'],
+        await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+        const balances = await client.query<{
+          account_id: string; starting_cash_usd: string; cash_usd: string; fees_usd: string;
+          realized_pnl_usd: string; orders_today: number; kill_switch_active: boolean;
+        }>(
+          'SELECT account_id, starting_cash_usd::text, cash_usd::text, fees_usd::text, realized_pnl_usd::text, orders_today, kill_switch_active FROM vto_account_balances',
         );
-        const positions = await client.query<{owner_key:string;symbol:string;quantity:string;average_entry_price:string}>(
-          'SELECT owner_key, symbol, quantity::text, average_entry_price::text FROM vto_positions WHERE account_id=$1',
-          ['default-paper'],
+        const positions = await client.query<{
+          account_id: string; owner_key: string; symbol: string; quantity: string; average_entry_price: string;
+        }>(
+          'SELECT account_id, owner_key, symbol, quantity::text, average_entry_price::text FROM vto_positions',
         );
-        return { balance: balance.rows[0], positions: positions.rows };
+        return { balances: balances.rows, positions: positions.rows };
       });
-      if (normalized.balance) {
-        this.cash = Number(normalized.balance.cash_usd);
-        this.fees = Number(normalized.balance.fees_usd);
-        this.realizedPnl = Number(normalized.balance.realized_pnl_usd);
-        this.ordersToday = normalized.balance.orders_today;
-        this.killSwitchActive = normalized.balance.kill_switch_active;
-        this.positions.clear(); this.averageEntry.clear();
-        for (const row of normalized.positions) {
-          const key = row.owner_key + '::' + row.symbol;
-          this.positions.set(key, Number(row.quantity));
-          this.averageEntry.set(key, Number(row.average_entry_price));
-        }
+
+      for (const row of normalized.balances) {
+        this.accountStates.set(row.account_id, {
+          killSwitchActive: row.kill_switch_active,
+          startingCash: Number(row.starting_cash_usd),
+          cash: Number(row.cash_usd),
+          fees: Number(row.fees_usd),
+          realizedPnl: Number(row.realized_pnl_usd),
+          ordersToday: row.orders_today,
+          positions: [],
+          averageEntry: [],
+        });
       }
-    }
-    if (this.eventRepository.isEnabled()) {
-      this.events.push(...await this.eventRepository.list('default-paper',250));
+      for (const row of normalized.positions) {
+        const state = this.state(row.account_id);
+        const key = row.owner_key + '::' + row.symbol;
+        state.positions.push([key, Number(row.quantity)]);
+        state.averageEntry.push([key, Number(row.average_entry_price)]);
+      }
+
+      const accounts = await this.persistence.transaction(client =>
+        client.query<{ account_id: string }>('SELECT account_id FROM vto_accounts'),
+      );
+      for (const account of accounts.rows) {
+        this.events.set(account.account_id, await this.eventRepository.list(account.account_id, 250));
+      }
     } else {
       const savedEvents = await this.persistence.load<OfficeEvent[]>('office.events');
-      if (savedEvents) this.events.push(...savedEvents.slice(0, 250));
+      if (savedEvents) this.events.set('default-paper', savedEvents.slice(0, 250));
+    }
+    this.state('default-paper');
+    this.events.set('default-paper', this.events.get('default-paper') ?? []);
+  }
+
+  async refreshAccount(accountId = 'default-paper'): Promise<void> {
+    if (!this.persistence.isEnabled()) return;
+    const normalized = await this.persistence.transaction(async client => {
+      await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+      const balance = await client.query<{
+        starting_cash_usd: string; cash_usd: string; fees_usd: string; realized_pnl_usd: string;
+        orders_today: number; kill_switch_active: boolean;
+      }>(
+        'SELECT starting_cash_usd::text,cash_usd::text,fees_usd::text,realized_pnl_usd::text,orders_today,kill_switch_active FROM vto_account_balances WHERE account_id=$1',
+        [accountId],
+      );
+      const positions = await client.query<{ owner_key: string; symbol: string; quantity: string; average_entry_price: string }>(
+        'SELECT owner_key,symbol,quantity::text,average_entry_price::text FROM vto_positions WHERE account_id=$1',
+        [accountId],
+      );
+      return { balance: balance.rows[0], positions: positions.rows };
+    });
+    if (!normalized.balance) throw new Error('Paper account balance is not initialized.');
+    const state = this.state(accountId);
+    state.startingCash = Number(normalized.balance.starting_cash_usd);
+    state.cash = Number(normalized.balance.cash_usd);
+    state.fees = Number(normalized.balance.fees_usd);
+    state.realizedPnl = Number(normalized.balance.realized_pnl_usd);
+    state.ordersToday = normalized.balance.orders_today;
+    state.killSwitchActive = normalized.balance.kill_switch_active;
+    state.positions = normalized.positions.map(row => [row.owner_key + '::' + row.symbol, Number(row.quantity)] as [string, number]);
+    state.averageEntry = normalized.positions.map(row => [row.owner_key + '::' + row.symbol, Number(row.average_entry_price)] as [string, number]);
+  }
+
+  private ledgerSnapshot(accountId: string): OfficeLedgerState {
+    const state = this.state(accountId);
+    return { ...state, positions: [...state.positions], averageEntry: [...state.averageEntry] };
+  }
+
+  private persistLedger(accountId: string): Promise<void> {
+    return this.persistence.save(accountId === 'default-paper' ? 'office.ledger' : `office.ledger.${accountId}`, this.ledgerSnapshot(accountId));
+  }
+
+  private persistEvents(accountId: string): void {
+    if (!this.eventRepository.isEnabled()) {
+      void this.persistence.save(accountId === 'default-paper' ? 'office.events' : `office.events.${accountId}`, this.events.get(accountId) ?? [])
+        .catch(error => console.error('VTO event persistence failed', error));
     }
   }
-  private ledgerSnapshot(): OfficeLedgerState {
-    return { killSwitchActive: this.killSwitchActive, cash: this.cash, fees: this.fees, realizedPnl: this.realizedPnl,
-      ordersToday: this.ordersToday, positions: [...this.positions.entries()], averageEntry: [...this.averageEntry.entries()] };
+
+  isKillSwitchActive(accountId = 'default-paper'): boolean {
+    return this.state(accountId).killSwitchActive;
   }
-  private persistLedger(): Promise<void> { return this.persistence.save('office.ledger', this.ledgerSnapshot()); }
-  private persistEvents(): void {
-    if (!this.eventRepository.isEnabled()) void this.persistence.save('office.events', this.events).catch(error => console.error('VTO event persistence failed', error));
-  }
-  isKillSwitchActive(): boolean { return this.killSwitchActive; }
-  async activateKillSwitch(): Promise<void> {
+
+  async activateKillSwitch(accountId = 'default-paper'): Promise<void> {
     if (this.persistence.isEnabled()) {
       await this.persistence.transaction(async client => {
-        await client.query('UPDATE vto_account_balances SET kill_switch_active=TRUE, version=version+1, updated_at=NOW() WHERE account_id=$1', ['default-paper']);
-        await client.query(`UPDATE vto_orders SET status='CANCELLED',cancelled_at=NOW(),cancellation_reason='Global paper kill switch activated',updated_at=NOW() WHERE account_id=$1 AND status IN ('PENDING','PARTIALLY_FILLED')`, ['default-paper']);
+        const result = await client.query(
+          'UPDATE vto_account_balances SET kill_switch_active=TRUE, version=version+1, updated_at=NOW() WHERE account_id=$1',
+          [accountId],
+        );
+        if (!result.rowCount) throw new Error('Paper account balance is not initialized.');
+        await client.query(
+          `UPDATE vto_orders SET status='CANCELLED',cancelled_at=NOW(),cancellation_reason='Account paper kill switch activated',updated_at=NOW() WHERE account_id=$1 AND status IN ('PENDING','PARTIALLY_FILLED')`,
+          [accountId],
+        );
       });
     }
-    this.killSwitchActive = true;
-    void this.persistLedger().catch(error => console.error('VTO ledger persistence failed', error));
-    this.addEvent('KILL_SWITCH', 'Global paper-trading kill switch activated. New orders blocked.');
+    this.state(accountId).killSwitchActive = true;
+    void this.persistLedger(accountId).catch(error => console.error('VTO ledger persistence failed', error));
+    this.addEvent('KILL_SWITCH', 'Account paper-trading kill switch activated. New orders blocked.', undefined, accountId);
   }
-  async resumePaperTrading(): Promise<void> {
+
+  async resumePaperTrading(accountId = 'default-paper'): Promise<void> {
     if (this.persistence.isEnabled()) {
       await this.persistence.transaction(async client => {
-        await client.query('UPDATE vto_account_balances SET kill_switch_active=FALSE, version=version+1, updated_at=NOW() WHERE account_id=$1', ['default-paper']);
+        const result = await client.query(
+          'UPDATE vto_account_balances SET kill_switch_active=FALSE, version=version+1, updated_at=NOW() WHERE account_id=$1',
+          [accountId],
+        );
+        if (!result.rowCount) throw new Error('Paper account balance is not initialized.');
       });
     }
-    this.killSwitchActive = false;
-    void this.persistLedger().catch(error => console.error('VTO ledger persistence failed', error));
-    this.addEvent('SYSTEM_RESUME', 'Paper trading resumed by operator.');
+    this.state(accountId).killSwitchActive = false;
+    void this.persistLedger(accountId).catch(error => console.error('VTO ledger persistence failed', error));
+    this.addEvent('SYSTEM_RESUME', 'Paper mode resumed by operator for this account.', undefined, accountId);
   }
-  addEvent(type: string, message: string, agentId?: string): OfficeEvent {
-    const event: OfficeEvent = { id: randomUUID(), type, message, agentId, timestamp: new Date().toISOString(), source: 'PAPER_ENGINE', mode: 'PAPER' };
-    this.events.unshift(event);
-    if (this.events.length > 250) this.events.length = 250;
-    this.persistEvents();
-    if (this.eventRepository.isEnabled()) void this.eventRepository.append('default-paper',event).catch(error => console.error('VTO normalized event append failed',error));
+
+  addEvent(type: string, message: string, agentId?: string, accountId = 'default-paper'): OfficeEvent {
+    const event: OfficeEvent = {
+      id: randomUUID(), type, message, agentId, timestamp: new Date().toISOString(),
+      source: 'PAPER_ENGINE', mode: 'PAPER',
+    };
+    const accountEvents = this.events.get(accountId) ?? [];
+    accountEvents.unshift(event);
+    if (accountEvents.length > 250) accountEvents.length = 250;
+    this.events.set(accountId, accountEvents);
+    this.persistEvents(accountId);
+    if (this.eventRepository.isEnabled()) {
+      void this.eventRepository.append(accountId, event)
+        .catch(error => console.error('VTO normalized event append failed', error));
+    }
     return event;
   }
+
   async listEvents(accountId = 'default-paper'): Promise<OfficeEvent[]> {
-    if (this.eventRepository.isEnabled()) return this.eventRepository.list(accountId,100);
-    return accountId === 'default-paper' ? this.events.slice(0,100) : [];
+    if (this.eventRepository.isEnabled()) return this.eventRepository.list(accountId, 100);
+    return (this.events.get(accountId) ?? []).slice(0, 100);
   }
-  updateMarkPrice(symbol: string, price: number): void { if (Number.isFinite(price) && price > 0) this.markPrices.set(symbol, price); }
-  getPositions(): PortfolioPosition[] {
-    return [...this.positions.entries()].filter(([, quantity]) => quantity !== 0).map(([key, quantity]) => {
-      const [owner, symbol] = key.split('::'); const agentId = owner === 'manual' ? undefined : owner;
-      const averageEntryPrice = this.averageEntry.get(key) ?? 0; const markPrice = this.markPrices.get(symbol) ?? averageEntryPrice;
-      return { agentId, symbol, quantity, averageEntryPrice, markPrice,
+
+  updateMarkPrice(symbol: string, price: number): void {
+    if (Number.isFinite(price) && price > 0) this.markPrices.set(symbol, price);
+  }
+
+  getPositions(accountId = 'default-paper'): PortfolioPosition[] {
+    const state = this.state(accountId);
+    const averageEntry = new Map(state.averageEntry);
+    return state.positions.filter(([, quantity]) => quantity !== 0).map(([key, quantity]) => {
+      const [owner, symbol] = key.split('::');
+      const agentId = owner === 'manual' ? undefined : owner;
+      const averageEntryPrice = averageEntry.get(key) ?? 0;
+      const markPrice = this.markPrices.get(symbol) ?? averageEntryPrice;
+      return {
+        agentId, symbol, quantity, averageEntryPrice, markPrice,
         marketValueUsd: Math.round(quantity * markPrice * 100) / 100,
-        unrealizedPnlUsd: Math.round(quantity * (markPrice - averageEntryPrice) * 100) / 100 };
+        unrealizedPnlUsd: Math.round(quantity * (markPrice - averageEntryPrice) * 100) / 100,
+      };
     });
   }
-  getPortfolio(): PortfolioSnapshot {
-    const positions = this.getPositions(); const marketValue = positions.reduce((sum, position) => sum + position.marketValueUsd, 0);
+
+  getPortfolio(accountId = 'default-paper'): PortfolioSnapshot {
+    const state = this.state(accountId);
+    const positions = this.getPositions(accountId);
+    const marketValue = positions.reduce((sum, position) => sum + position.marketValueUsd, 0);
     const unrealizedPnl = positions.reduce((sum, position) => sum + position.unrealizedPnlUsd, 0);
-    return { mode: 'PAPER', currency: 'USD', startingCash: PAPER_STARTING_CASH_USD,
-      cash: Math.round(this.cash * 100) / 100, equity: Math.round((this.cash + marketValue) * 100) / 100,
-      realizedPnl: Math.round(this.realizedPnl * 100) / 100, unrealizedPnl: Math.round(unrealizedPnl * 100) / 100,
-      fees: Math.round(this.fees * 100) / 100, openPositions: positions.length, ordersToday: this.ordersToday,
-      dailyLossLimitUsd: PAPER_DAILY_LOSS_LIMIT_USD, positions };
+    return {
+      mode: 'PAPER', currency: 'USD', startingCash: state.startingCash,
+      cash: Math.round(state.cash * 100) / 100,
+      equity: Math.round((state.cash + marketValue) * 100) / 100,
+      realizedPnl: Math.round(state.realizedPnl * 100) / 100,
+      unrealizedPnl: Math.round(unrealizedPnl * 100) / 100,
+      fees: Math.round(state.fees * 100) / 100,
+      openPositions: positions.length, ordersToday: state.ordersToday,
+      dailyLossLimitUsd: PAPER_DAILY_LOSS_LIMIT_USD, positions,
+    };
   }
-  heldQuantity(symbol: string, agentId?: string): number {
-    if (agentId) return this.positions.get(`${agentId}::${symbol}`) ?? 0;
-    return [...this.positions.entries()].filter(([key]) => key.endsWith(`::${symbol}`)).reduce((sum, [, qty]) => sum + qty, 0);
+
+  heldQuantity(symbol: string, agentId?: string, accountId = 'default-paper'): number {
+    const positions = this.positions(accountId);
+    if (agentId) return positions.get(`${agentId}::${symbol}`) ?? 0;
+    return [...positions.entries()].filter(([key]) => key.endsWith(`::${symbol}`))
+      .reduce((sum, [, quantity]) => sum + quantity, 0);
   }
-  heldManualQuantity(symbol: string): number { return this.positions.get(`manual::${symbol}`) ?? 0; }
-  averageEntryPriceFor(symbol: string, agentId?: string): number { return this.averageEntry.get(`${agentId ?? 'manual'}::${symbol}`) ?? 0; }
-  private applyFillToMemory(symbol: string, agentId: string | undefined, side: 'BUY' | 'SELL', quantity: number, price: number, fee: number, countOrder = true): void {
-    const key = `${agentId ?? 'manual'}::${symbol}`; const current = this.positions.get(key) ?? 0; const gross = Math.round(quantity * price * 100) / 100;
+
+  heldManualQuantity(symbol: string, accountId = 'default-paper'): number {
+    return this.positions(accountId).get(`manual::${symbol}`) ?? 0;
+  }
+
+  averageEntryPriceFor(symbol: string, agentId?: string, accountId = 'default-paper'): number {
+    return this.averageEntries(accountId).get(`${agentId ?? 'manual'}::${symbol}`) ?? 0;
+  }
+
+  private applyFillToMemory(
+    symbol: string, agentId: string | undefined, side: 'BUY' | 'SELL',
+    quantity: number, price: number, fee: number, countOrder = true, accountId = 'default-paper',
+  ): void {
+    const state = this.state(accountId);
+    const positions = new Map(state.positions);
+    const averageEntry = new Map(state.averageEntry);
+    const key = `${agentId ?? 'manual'}::${symbol}`;
+    const current = positions.get(key) ?? 0;
+    const gross = Math.round(quantity * price * 100) / 100;
     if (side === 'BUY') {
-      const nextQty = current + quantity; const oldCost = current * (this.averageEntry.get(key) ?? price);
-      this.averageEntry.set(key, (oldCost + quantity * price) / nextQty); this.positions.set(key, nextQty); this.cash -= gross + fee;
+      const nextQty = current + quantity;
+      const oldCost = current * (averageEntry.get(key) ?? price);
+      averageEntry.set(key, (oldCost + quantity * price) / nextQty);
+      positions.set(key, nextQty);
+      state.cash -= gross + fee;
     } else {
-      this.realizedPnl += (price - (this.averageEntry.get(key) ?? price)) * quantity - fee;
+      state.realizedPnl += (price - (averageEntry.get(key) ?? price)) * quantity - fee;
       const remaining = current - quantity;
-      if (remaining <= 1e-9) { this.positions.delete(key); this.averageEntry.delete(key); } else this.positions.set(key, remaining);
-      this.cash += gross - fee;
+      if (remaining <= 1e-9) { positions.delete(key); averageEntry.delete(key); }
+      else positions.set(key, remaining);
+      state.cash += gross - fee;
     }
-    this.fees += fee; if (countOrder) this.ordersToday += 1;
+    state.positions = [...positions.entries()];
+    state.averageEntry = [...averageEntry.entries()];
+    state.fees += fee;
+    if (countOrder) state.ordersToday += 1;
   }
-  recordCommittedPendingOrder(): void { this.ordersToday += 1; }
-  recordFill(symbol: string, agentId: string | undefined, side: 'BUY' | 'SELL', quantity: number, price: number, fee: number): void {
-    this.applyFillToMemory(symbol, agentId, side, quantity, price, fee);
-    void this.persistLedger().catch(error => console.error('VTO ledger persistence failed', error));
+
+  recordCommittedPendingOrder(accountId = 'default-paper'): void {
+    this.state(accountId).ordersToday += 1;
   }
-  recordCommittedFill(symbol: string, agentId: string | undefined, side: 'BUY' | 'SELL', quantity: number, price: number, fee: number, countOrder = true): void {
-    this.applyFillToMemory(symbol, agentId, side, quantity, price, fee, countOrder);
+
+  recordFill(
+    symbol: string, agentId: string | undefined, side: 'BUY' | 'SELL',
+    quantity: number, price: number, fee: number, accountId = 'default-paper',
+  ): void {
+    this.applyFillToMemory(symbol, agentId, side, quantity, price, fee, true, accountId);
+    void this.persistLedger(accountId).catch(error => console.error('VTO ledger persistence failed', error));
   }
-  getUptimeSeconds(): number { return Math.floor((Date.now() - this.startedAt) / 1000); }
+
+  recordCommittedFill(
+    symbol: string, agentId: string | undefined, side: 'BUY' | 'SELL',
+    quantity: number, price: number, fee: number, countOrder = true, accountId = 'default-paper',
+  ): void {
+    this.applyFillToMemory(symbol, agentId, side, quantity, price, fee, countOrder, accountId);
+  }
+
+  getUptimeSeconds(): number {
+    return Math.floor((Date.now() - this.startedAt) / 1000);
+  }
 }

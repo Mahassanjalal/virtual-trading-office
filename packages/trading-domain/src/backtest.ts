@@ -1,8 +1,8 @@
 import type { StrategySignal } from '@vto/contracts';
-import { evaluateStrategy } from './index';
+import { evaluateStrategy, validateStrategyParameters, type StrategyParameters } from './index';
 
 export interface BacktestCandle { timestamp: string; open: number; high: number; low: number; close: number; volume?: number; }
-export interface BacktestOptions { startingCashUsd?: number; feeRate?: number; slippageBps?: number; positionFraction?: number; warmupCandles?: number; }
+export interface BacktestOptions { startingCashUsd?: number; feeRate?: number; slippageBps?: number; positionFraction?: number; warmupCandles?: number; strategyParameters?: StrategyParameters; }
 export interface BacktestTrade { side: 'BUY' | 'SELL'; timestamp: string; price: number; quantity: number; feeUsd: number; pnlUsd: number; }
 export interface BacktestResult {
   strategy: string; candles: number; trades: BacktestTrade[]; startingCashUsd: number; endingEquityUsd: number;
@@ -23,6 +23,7 @@ function validateCandles(candles: BacktestCandle[]): void {
 }
 export function runBacktest(strategy: string, candles: BacktestCandle[], options: BacktestOptions = {}): BacktestResult {
   validateCandles(candles);
+  const strategyParameters=validateStrategyParameters(strategy,options.strategyParameters);
   const startingCash = options.startingCashUsd ?? 10_000;
   const feeRate = options.feeRate ?? 0.001;
   const slippage = (options.slippageBps ?? 5) / 10_000;
@@ -41,7 +42,7 @@ export function runBacktest(strategy: string, candles: BacktestCandle[], options
     equityCurve.push(equity);
     if (quantity > 0) exposureBars++;
     if (i < warmup || i === candles.length-1) continue;
-    const signal: StrategySignal = evaluateStrategy(strategy, closes.slice(0,i+1));
+    const signal: StrategySignal = evaluateStrategy(strategy, closes.slice(0,i+1), strategyParameters);
     if (signal.action === 'BUY' && quantity === 0) {
       const fill = candles[i+1].open * (1+slippage);
       const budget = cash * positionFraction;

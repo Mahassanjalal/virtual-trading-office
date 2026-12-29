@@ -66,4 +66,21 @@ describe('paper order lifecycle', () => {
     await agents.setStatus('agent-01', 'PAUSED');
     await expect(orders.submit(proposal)).rejects.toThrow(/ACTIVE agent/);
   });
+  it('isolates manual orders and idempotency keys across paper accounts', async () => {
+    const { orders, office } = setup();
+    const manual = {
+      symbol: 'BTC/USD', side: 'BUY' as const, quantity: 0.001, limitPrice: 50000,
+      idempotencyKey: 'same-key-in-independent-paper-accounts',
+    };
+    const accountA = await orders.submit(manual, 'paper-a');
+    const accountB = await orders.submit(manual, 'paper-b');
+
+    expect(accountA.id).not.toBe(accountB.id);
+    expect(orders.list('paper-a')).toHaveLength(1);
+    expect(orders.list('paper-b')).toHaveLength(1);
+    expect(office.getPortfolio('paper-a').ordersToday).toBe(1);
+    expect(office.getPortfolio('paper-b').ordersToday).toBe(1);
+    expect(office.getPortfolio('default-paper').ordersToday).toBe(0);
+  });
+
 });

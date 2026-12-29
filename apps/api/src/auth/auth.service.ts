@@ -4,11 +4,12 @@ import {
 import { createHash, randomBytes, randomUUID, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { PersistenceService } from '../persistence/persistence.service';
+import { PAPER_STARTING_CASH_USD } from '@vto/trading-domain';
 import type { AuthenticatedUser, VtoRole } from './auth.types';
 
 const scrypt = promisify(scryptCallback);
 const SESSION_TTL_HOURS = 12;
-const ACCOUNT_ID = 'default-paper';
+const DEFAULT_ACCOUNT_ID = 'default-paper';
 
 interface UserRow {
   user_id: string; account_id: string; email: string; password_hash: string; role: VtoRole; is_active: boolean;
@@ -31,13 +32,13 @@ export class AuthService implements OnModuleInit {
       await client.query(
         `INSERT INTO vto_users(user_id, account_id, email, password_hash, role)
          VALUES($1,$2,$3,$4,'OWNER') ON CONFLICT(account_id,email) DO NOTHING`,
-        [randomUUID(), ACCOUNT_ID, email, hash],
+        [randomUUID(), DEFAULT_ACCOUNT_ID, email, hash],
       );
       await client.query(
         `INSERT INTO vto_account_memberships(account_id,user_id,role)
          SELECT account_id,user_id,role FROM vto_users WHERE account_id=$1 AND email=$2
          ON CONFLICT(account_id,user_id) DO UPDATE SET role=EXCLUDED.role`,
-        [ACCOUNT_ID,email],
+        [DEFAULT_ACCOUNT_ID,email],
       );
     });
   }
@@ -102,18 +103,18 @@ export class AuthService implements OnModuleInit {
     ));
   }
 
-  async login(emailInput: string, password: string): Promise<{ accessToken: string; tokenType: 'Bearer'; expiresAt: string; user: AuthenticatedUser }> {
+  async login(emailInput: string, password: string, accountId = DEFAULT_ACCOUNT_ID): Promise<{ accessToken: string; tokenType: 'Bearer'; expiresAt: string; user: AuthenticatedUser }> {
     this.ensureDatabase();
     const email = emailInput.trim().toLowerCase();
     const identifierHash = createHash('sha256').update(email).digest('hex');
     await this.assertLoginNotLocked(identifierHash);
     const rows = await this.persistence.transaction(async client => {
       const result = await client.query<UserRow>(
-        `SELECT u.user_id,u.account_id,u.email,u.password_hash,m.role,u.is_active
+        `SELECT u.user_id,m.account_id,u.email,u.password_hash,m.role,u.is_active
          FROM vto_users u
-         JOIN vto_account_memberships m ON m.user_id=u.user_id AND m.account_id=u.account_id
-         WHERE u.account_id=$1 AND u.email=$2`,
-        [ACCOUNT_ID, email],
+         JOIN vto_account_memberships m ON m.user_id=u.user_id
+         WHERE m.account_id=$1 AND u.email=$2`,
+        [accountId, email],
       );
       return result.rows;
     });
@@ -152,8 +153,113 @@ export class AuthService implements OnModuleInit {
   }
 
 
+  async createAccount(actor: AuthenticatedUser): Promise<{ accountId: string; mode: 'PAPER'; currency: 'USD'; startingCash: number }> {
+    this.ensureDatabase();
+    if (actor.role !== 'OWNER') throw new ForbiddenException('Only an owner can provision another paper account.');
+    const accountId = `paper-${randomUUID()}`;
+    await this.persistence.transaction(async client => {
+      await client.query(`INSERT INTO vto_accounts(account_id,mode,currency) VALUES($1,'PAPER','USD')`, [accountId]);
+      await client.query(
+        `INSERT INTO vto_account_balances(account_id,starting_cash_usd,cash_usd,kill_switch_active)
+         VALUES($1,$2,$2,FALSE)`, [accountId,PAPER_STARTING_CASH_USD],
+      );
+      await client.query(
+        `INSERT INTO vto_account_memberships(account_id,user_id,role) VALUES($1,$2,'OWNER')`,
+        [accountId,actor.userId],
+      );
+      await client.query(
+        `INSERT INTO vto_audit_logs(audit_id,account_id,actor_user_id,action,resource_type,resource_id,details)
+         VALUES($1,$2,$3,'PAPER_ACCOUNT_CREATED','ACCOUNT',$2,$4::jsonb)`,
+        [randomUUID(),accountId,actor.userId,JSON.stringify({mode:'PAPER',startingCash:PAPER_STARTING_CASH_USD})],
+      );
+    });
+    return { accountId, mode: 'PAPER', currency: 'USD', startingCash: PAPER_STARTING_CASH_USD };
+  }
+
+  async listAccountMembers(actor: AuthenticatedUser): Promise<Array<{userId:string;email:string;role:VtoRole;isActive:boolean}>> {
+    this.ensureDatabase();
+    if(actor.role!=='OWNER'&&actor.role!=='ADMIN')throw new ForbiddenException('Only an owner or administrator can view account membership.');
+    const result=await this.persistence.transaction(client=>client.query<{
+      user_id:string;email:string;role:VtoRole;is_active:boolean;
+    }>(
+      `SELECT m.user_id,u.email,m.role,u.is_active
+       FROM vto_account_memberships m JOIN vto_users u ON u.user_id=m.user_id
+       WHERE m.account_id=$1 ORDER BY CASE m.role WHEN 'OWNER' THEN 0 WHEN 'ADMIN' THEN 1 ELSE 2 END,u.email`,
+      [actor.accountId],
+    ));
+    return result.rows.map(row=>({userId:row.user_id,email:row.email,role:row.role,isActive:row.is_active}));
+  }
+
+  async addAccountMember(
+    actor: AuthenticatedUser, emailInput: string, role: VtoRole,
+  ): Promise<{ userId: string; accountId: string; email: string; role: VtoRole }> {
+    this.ensureDatabase();
+    if (actor.role !== 'OWNER' && actor.role !== 'ADMIN') throw new ForbiddenException('Only an owner or administrator can manage account membership.');
+    if (role === 'OWNER') throw new ForbiddenException('Owner membership cannot be delegated.');
+    if (actor.role === 'ADMIN' && role === 'ADMIN') throw new ForbiddenException('Only an owner can add another administrator.');
+    const email = emailInput.trim().toLowerCase();
+    return this.persistence.transaction(async client => {
+      const selected = await client.query<{ user_id: string; email: string; is_active: boolean }>(
+        'SELECT user_id,email,is_active FROM vto_users WHERE LOWER(email)=LOWER($1) FOR UPDATE',
+        [email],
+      );
+      const member = selected.rows[0];
+      if (!member || !member.is_active) throw new ConflictException('An active user with this email must already exist in another paper account.');
+      const existingMembership = await client.query<{ role: VtoRole }>(
+        'SELECT role FROM vto_account_memberships WHERE account_id=$1 AND user_id=$2 FOR UPDATE',
+        [actor.accountId,member.user_id],
+      );
+      if (existingMembership.rows[0]?.role === 'OWNER') {
+        throw new ForbiddenException('The account owner membership cannot be changed.');
+      }
+      if (actor.role === 'ADMIN' && existingMembership.rows[0]?.role === 'ADMIN') {
+        throw new ForbiddenException('Only an owner can change an administrator membership.');
+      }
+      await client.query(
+        `INSERT INTO vto_account_memberships(account_id,user_id,role)
+         VALUES($1,$2,$3)
+         ON CONFLICT(account_id,user_id) DO UPDATE SET role=EXCLUDED.role`,
+        [actor.accountId,member.user_id,role],
+      );
+      await client.query(
+        `INSERT INTO vto_audit_logs(audit_id,account_id,actor_user_id,action,resource_type,resource_id,details)
+         VALUES($1,$2,$3,'AUTH_ACCOUNT_MEMBER_ADDED','USER',$4,$5::jsonb)`,
+        [randomUUID(),actor.accountId,actor.userId,member.user_id,JSON.stringify({email,role})],
+      );
+      return { userId: member.user_id, accountId: actor.accountId, email: member.email, role };
+    });
+  }
+
+  async removeAccountMember(actor: AuthenticatedUser, userId: string): Promise<{ removed: true; userId: string; accountId: string }> {
+    this.ensureDatabase();
+    if (actor.role !== 'OWNER' && actor.role !== 'ADMIN') throw new ForbiddenException('Only an owner or administrator can manage account membership.');
+    return this.persistence.transaction(async client => {
+      const selected = await client.query<{ role: VtoRole }>(
+        'SELECT role FROM vto_account_memberships WHERE account_id=$1 AND user_id=$2 FOR UPDATE',
+        [actor.accountId,userId],
+      );
+      const membership = selected.rows[0];
+      if (!membership) throw new ConflictException('Account membership was not found.');
+      if (membership.role === 'OWNER') throw new ForbiddenException('The account owner membership cannot be removed.');
+      if (actor.role === 'ADMIN' && membership.role === 'ADMIN') {
+        throw new ForbiddenException('Only an owner can remove an administrator.');
+      }
+      await client.query(
+        'DELETE FROM vto_account_memberships WHERE account_id=$1 AND user_id=$2',
+        [actor.accountId,userId],
+      );
+      await client.query(
+        `INSERT INTO vto_audit_logs(audit_id,account_id,actor_user_id,action,resource_type,resource_id,details)
+         VALUES($1,$2,$3,'AUTH_ACCOUNT_MEMBER_REMOVED','USER',$4,'{}'::jsonb)`,
+        [randomUUID(),actor.accountId,actor.userId,userId],
+      );
+      return { removed: true, userId, accountId: actor.accountId };
+    });
+  }
+
   async createUser(actor: AuthenticatedUser, emailInput: string, password: string, role: VtoRole): Promise<{userId:string;email:string;role:VtoRole;accountId:string}> {
     this.ensureDatabase();
+    if (actor.role !== 'OWNER' && actor.role !== 'ADMIN') throw new ForbiddenException('Only an owner or administrator can provision users.');
     if (role === 'OWNER') throw new ForbiddenException('Owner role cannot be delegated through user provisioning.');
     if (actor.role === 'ADMIN' && role === 'ADMIN') throw new ForbiddenException('Only an owner can provision another administrator.');
     const email=emailInput.trim().toLowerCase();
@@ -177,7 +283,7 @@ export class AuthService implements OnModuleInit {
         return { userId: row.user_id, accountId: row.account_id, email: row.email, role: row.role };
       });
     } catch(error) {
-      if ((error as {code?:string})?.code==='23505') throw new ConflictException('A user with this email already exists in this paper account.');
+      if ((error as {code?:string})?.code==='23505') throw new ConflictException('A login identity with this email already exists. Add that existing user to the account instead.');
       throw error;
     }
   }

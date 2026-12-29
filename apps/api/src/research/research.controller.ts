@@ -3,6 +3,7 @@ import type { Request } from 'express';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { Roles } from '../auth/roles.decorator';
 import { CreateStrategyProposalDto, ReviewStrategyProposalDto } from './research.dto';
+import { GenerateStrategyProposalDto } from './generate-strategy-proposal.dto';
 import { ResearchService } from './research.service';
 
 @Controller('research/proposals')
@@ -12,6 +13,12 @@ export class ResearchController {
 
   @Get()
   list(@Req() request: Request) { return this.research.list(this.user(request)); }
+
+  @Roles('OWNER','ADMIN','RESEARCHER')
+  @Post('generate')
+  generate(@Req() request: Request,@Body() input: GenerateStrategyProposalDto) {
+    return this.research.generate(this.user(request),input);
+  }
 
   @Roles('OWNER','ADMIN','RESEARCHER')
   @Post()
