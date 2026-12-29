@@ -20,7 +20,16 @@ describe('agent strategy configuration',()=>{
     expect(agent.strategyConfigVersion).toBe(1);
     expect(agent.riskBudgetUsd).toBe(200);
   });
-  it('creates immutable config revisions when strategy parameters are updated',async()=>{\n    const service=setup();\n    await service.onModuleInit();\n    const agent=await service.create({name:'Versioned breakout',symbol:'BTC/USD',strategy:'Breakout'});\n    const updated=await service.updateConfig(agent.id,{strategyParameters:{breakoutLookback:9},riskBudgetUsd:350});\n    expect(updated.strategyParameters).toEqual({breakoutLookback:9});\n    expect(updated.riskBudgetUsd).toBe(350);\n    expect(updated.strategyConfigVersion).toBe(2);\n  });\n  it('rejects parameter keys that do not belong to the selected strategy',async()=>{
+  it('creates immutable config revisions when strategy parameters are updated',async()=>{
+    const service=setup();
+    await service.onModuleInit();
+    const agent=await service.create({name:'Versioned breakout',symbol:'BTC/USD',strategy:'Breakout'});
+    const updated=await service.updateConfig(agent.id,{strategyParameters:{breakoutLookback:9},riskBudgetUsd:350});
+    expect(updated.strategyParameters).toEqual({breakoutLookback:9});
+    expect(updated.riskBudgetUsd).toBe(350);
+    expect(updated.strategyConfigVersion).toBe(2);
+  });
+  it('rejects parameter keys that do not belong to the selected strategy',async()=>{
     const service=setup();
     await service.onModuleInit();
     await expect(service.create({name:'Invalid RSI config',symbol:'BTC/USD',strategy:'RSI signals',strategyParameters:{breakoutLookback:5}})).rejects.toThrow(/not supported/);
