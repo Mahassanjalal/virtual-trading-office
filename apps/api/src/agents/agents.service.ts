@@ -68,6 +68,12 @@ export class AgentsService implements OnModuleInit {
     return agent;
   }
 
+  async configHistory(id: string, accountId = DEFAULT_ACCOUNT): Promise<Array<{configVersion:number;strategyParameters:TradingAgent['strategyParameters'];riskBudgetUsd:number;changedByUserId?:string;createdAt:string}>> {
+    const current=await this.get(id,accountId);
+    if(this.repository.isEnabled())return this.repository.configHistory(accountId,id);
+    return [{configVersion:current.strategyConfigVersion,strategyParameters:current.strategyParameters,riskBudgetUsd:current.riskBudgetUsd,createdAt:current.updatedAt}];
+  }
+
   async updateConfig(
     id: string, input: {strategyParameters?: TradingAgent['strategyParameters']; riskBudgetUsd?: number},
     accountId = DEFAULT_ACCOUNT, actorUserId = 'system',
