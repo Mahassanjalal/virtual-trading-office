@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { BarChart3, Play } from 'lucide-react';
 import { vtoApi, type BacktestResult } from './api';
 
-const EXAMPLE = JSON.stringify(Array.from({ length: 40 }, (_, i) => {
+const DEFAULT_PARAMS:Record<string,Record<string,number>>={'Trend following':{fastEmaPeriod:5,slowEmaPeriod:15},'Trend confirmation':{fastEmaPeriod:5,slowEmaPeriod:15},Momentum:{momentumLookback:12,momentumThresholdPct:0.25},'Mean reversion':{rsiPeriod:14,rsiOversold:35,rsiOverbought:65},'RSI signals':{rsiPeriod:14,rsiOversold:30,rsiOverbought:70},Breakout:{breakoutLookback:20},'Volatility filter':{momentumLookback:8,momentumThresholdPct:0.3},'Paper scalper':{momentumLookback:4,momentumThresholdPct:0.12}};\nconst EXAMPLE = JSON.stringify(Array.from({ length: 40 }, (_, i) => {
   const close = 100 + i * 0.8 + Math.sin(i / 2) * 3;
   return { timestamp: new Date(Date.UTC(2025, 0, 1 + i)).toISOString(), open: close - 0.4, high: close + 1, low: close - 1, close, volume: 1000 + i * 10 };
 }), null, 2);
@@ -24,7 +24,7 @@ export default function BacktestPanel() {
   }
   return <section className="backtest-panel">
     <div className="backtest-heading"><div><strong><BarChart3 size={16}/> Historical backtest</strong><span>Paste OHLC candle JSON or edit the sample. No live data is fetched.</span></div><button onClick={() => void run()} disabled={busy}><Play size={14}/>{busy ? 'Running…' : 'Run backtest'}</button></div>
-    <div className="backtest-inputs"><label>Strategy<select value={strategy} onChange={e => setStrategy(e.target.value)}><option>Trend following</option><option>Momentum</option><option>Mean reversion</option><option>Breakout</option><option>Volatility filter</option><option>Paper scalper</option><option>RSI signals</option></select></label><label>OHLC candles (JSON array)<textarea spellCheck={false} value={raw} onChange={e => setRaw(e.target.value)} /></label></div>
+    <div className="backtest-inputs"><label>Strategy<select value={strategy} onChange={e => {setStrategy(e.target.value);setParameters(JSON.stringify(DEFAULT_PARAMS[e.target.value],null,2));}}>{Object.keys(DEFAULT_PARAMS).map(name=><option key={name}>{name}</option>)}</select></label><label>Strategy parameters (JSON)<textarea spellCheck={false} rows={4} value={parameters} onChange={e=>setParameters(e.target.value)}/></label><label>OHLC candles (JSON array)<textarea spellCheck={false} value={raw} onChange={e => setRaw(e.target.value)} /></label></div>
     {error && <p className="backtest-error">{error}</p>}
     {result && <><div className="backtest-metrics"><div><span>Ending equity</span><strong>${result.endingEquityUsd.toFixed(2)}</strong></div><div><span>Return</span><strong className={result.totalReturnPct >= 0 ? 'positive' : 'negative'}>{result.totalReturnPct.toFixed(2)}%</strong></div><div><span>Max drawdown</span><strong>{result.maxDrawdownPct.toFixed(2)}%</strong></div><div><span>Win rate</span><strong>{result.winRatePct.toFixed(2)}%</strong></div><div><span>Profit factor</span><strong>{result.profitFactor === null ? '∞*' : result.profitFactor.toFixed(2)}</strong></div><div><span>Trades / fees</span><strong>{result.trades.length} / ${result.feesUsd.toFixed(2)}</strong></div></div><p className="backtest-disclaimer">Simulation only. {result.candles} candles · {result.exposurePct.toFixed(1)}% exposure. *No losing trades recorded; this is not proof of strategy quality.</p></>}
   </section>;
