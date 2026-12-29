@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { vtoApi, type ApiAgent } from './api';
 
-const strategies=['Trend following','Momentum','Mean reversion','Breakout','Volatility filter','Paper scalper','RSI signals','Trend confirmation'];
+const strategies=['Regime trend','Trend following','Momentum','Mean reversion','Breakout','Volatility filter','Paper scalper','RSI signals','Trend confirmation'];
 const defaults:Record<string,Record<string,number>>={
+ 'Regime trend':{fastEmaPeriod:8,slowEmaPeriod:21,atrPeriod:14,minTrendGapPct:0.05,maxAtrPct:1.5},
  'Trend following':{fastEmaPeriod:5,slowEmaPeriod:15},
  'Trend confirmation':{fastEmaPeriod:5,slowEmaPeriod:15},
  'Momentum':{momentumLookback:12,momentumThresholdPct:0.25},
@@ -15,9 +16,9 @@ const defaults:Record<string,Record<string,number>>={
 export function AgentCreationPanel({online,role,onCreated}:{online:boolean;role:string;onCreated:(agent:ApiAgent)=>Promise<void>}) {
  const [name,setName]=useState('');
  const [symbol,setSymbol]=useState('BTC/USD');
- const [strategy,setStrategy]=useState('Trend following');
+ const [strategy,setStrategy]=useState('Regime trend');
  const [riskBudget,setRiskBudget]=useState('250');
- const [parameters,setParameters]=useState(JSON.stringify(defaults['Trend following'],null,2));
+ const [parameters,setParameters]=useState(JSON.stringify(defaults['Regime trend'],null,2));
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState<string|null>(null);
  const [notice,setNotice]=useState<string|null>(null);

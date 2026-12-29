@@ -6,16 +6,16 @@ React + Vite + React Three Fiber paper-trading workstation. All balances, agents
 
 From repository root: `pnpm install`, then start PostgreSQL (`docker compose up -d postgres redis`), set `.env` (including `VTO_BOOTSTRAP_ADMIN_EMAIL` and `VTO_BOOTSTRAP_ADMIN_PASSWORD`), then `pnpm dev:api` and `pnpm dev`. Open http://localhost:5173.
 
-The Vite dev server proxies `/api` and `/socket.io` to the API target (`VTO_API_TARGET`, default `http://localhost:3000`). Set `VITE_API_BASE_URL` only when the API is hosted on another origin. `server.allowedHosts` is empty by default (localhost and direct IPs only); a preview deployment must pass its exact hostname with `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS` when starting Vite.
+The Vite dev server proxies `/api` and `/socket.io` to the API target (`VTO_API_TARGET`, default `http://localhost:3000`; use `http://127.0.0.1:3001` when the API runs on 3001). Set `VITE_API_BASE_URL` only when the API is hosted on another origin. `server.allowedHosts` is empty by default (localhost and direct IPs only); a preview deployment must pass its exact hostname list with `VTO_ALLOWED_HOSTS` when starting Vite.
 
 ## Structure
 
 - `main.tsx`, `App.tsx`, `auth/AuthContext.tsx`: router (React Router), session state and protected layout.
-- `account/AccountContext.tsx`: one shared account snapshot (risk, agents, portfolio, events, market, automation, reconciliation, policy, orders) polled every 5 seconds, plus operator actions. A 401 expires the session and returns to sign-in.
+- `account/AccountContext.tsx`: one shared account snapshot (risk, agents, portfolio, events, market, automation, reconciliation, policy, orders, breakers) polled every 5 seconds, plus operator actions. A 401 expires the session and returns to sign-in.
 - `components/AppShell.tsx`, `components/PageHeader.tsx`: sidebar navigation, top bar with live status and paper P&L, responsive layout.
 - `pages/`: `TradingFloorPage` (home), `DashboardPage`, `MarketPage`, `OrdersPage`, `AgentsPage`, `ResearchPage`, `BacktestsPage`, `TeamPage`, `RiskPage`, `LoginPage`. Non-floor pages are lazy-loaded.
 - `floor/`: `FloorScene.tsx` (lazy-loaded React Three Fiber office), `Floor2D.tsx` (accessible fallback), `chat.ts` (live agent dialogue derived from market data, strategy settings and account events), `layout.ts` (desk and huddle positions).
-- Existing feature panels (`OrdersPanel`, `AgentConfigPanel`, `AgentCreationPanel`, `MemberManagementPanel`, `ResearchPanel`, `BacktestPanel`, `MarketChart`) are unchanged and mounted inside their pages.
+- Feature panels (`OrdersPanel`, `AgentConfigPanel`, `AgentCreationPanel`, `MemberManagementPanel`, `ResearchPanel`, `BacktestPanel`, `MarketChart`) are mounted inside their pages. Risk & Safety adds a persisted breaker table (reset and history) and an owner/admin audit journal with filters and pagination; Agents adds a decision-trace panel; Research adds evidence-verification labels, a re-check action and deploy-validation details; Market shows a prominent degraded-feed banner.
 
 ## AI Trading Floor
 

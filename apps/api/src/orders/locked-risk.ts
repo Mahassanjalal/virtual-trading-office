@@ -3,6 +3,9 @@ import type { OrderProposal, RiskDecision, RiskReason } from '@vto/contracts';
 import { evaluatePaperOrder, type RiskContext } from '@vto/trading-domain';
 import type { AccountRiskPolicy } from '../risk/risk-policy';
 
+/** Automation run generation captured by a cycle; stop increments the stored generation. */
+export interface AutomationToken { runGeneration: number; }
+
 /** Runtime facts that cannot be read from the trading tables. */
 export interface RiskRuntimeInputs {
   marketDataFresh?: boolean;
@@ -51,6 +54,11 @@ export async function evaluateLockedRisk(client: PoolClient, input: {
     'SELECT COUNT(*)::int AS count FROM vto_orders WHERE account_id=$1 AND created_at >= $2',
     [accountId, windowStart],
   );
+  // Persisted breakers block every new order and fill until an operator resets them.
+  const activeBreakers = await client.query<{ breaker: string }>(
+    'SELECT breaker FROM vto_account_breakers WHERE account_id=$1 AND active=TRUE ORDER BY breaker',
+    [accountId],
+  );
 
   let symbolExposure = 0;
   let portfolioExposure = 0;
@@ -94,6 +102,7 @@ export async function evaluateLockedRisk(client: PoolClient, input: {
     maxOrdersInWindow: policy.maxOrdersInWindow,
     executionErrorsInWindow: runtime.executionErrorsInWindow ?? 0,
     maxExecutionErrorsInWindow: policy.maxExecutionErrorsInWindow,
+    activeBreakers: activeBreakers.rows.map(row => row.breaker),
   };
 
   const decision = evaluatePaperOrder(proposal, context);

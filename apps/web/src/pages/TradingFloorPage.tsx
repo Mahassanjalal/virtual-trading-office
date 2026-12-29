@@ -100,6 +100,9 @@ export default function TradingFloorPage() {
           <span className="floor-chip"><i className="dot online" /> {online ? 'Live account' : 'Reconnecting'}</span>
           <span className="floor-chip">{activeAgents} active / {floorAgents.length} agents</span>
           <span className={`floor-chip${automationRunning ? ' accent' : ''}`}><Activity size={12} /> {automationRunning ? 'Bots running' : 'Bots stopped'}</span>
+          {data.market && (data.market.status !== 'RUNNING' || data.market.lastError) && <span className="floor-chip warn" title={data.market.lastError ?? 'Market feed is not running'}>
+            <ShieldAlert size={12} /> Feed {data.market.status}{data.market.lastError ? ' · degraded' : ''}
+          </span>}
           <span className="floor-chip"><MessageCircle size={12} /> {chatter.exchanges.length} live talk · {chatter.messages.length} messages</span>
           {walkingAgents > 0 && <span className="floor-chip accent"><Focus size={12} /> {walkingAgents} conversation{walkingAgents > 1 ? 's' : ''} on the floor · {seatedAgents.size} agents involved</span>}
         </div>

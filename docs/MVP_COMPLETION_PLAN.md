@@ -27,12 +27,12 @@ This plan is a functional audit, not a claim that all workflows currently pass. 
 | Strategy signal → risk → order → fill/reject → journal | Partial | Risk coverage expansion, reason/config-version trace linking, duplicate/concurrent submit tests and UI visibility of all terminal states |
 | GTC order → partial fills → cancel or complete | Partial | Reservation/accounting invariants across concurrent fills/cancel, kill switch, and account membership changes; explicit fill-vs-cancel race tests |
 | Portfolio/equity/P&L/fees/positions | Partial | Independent reconciliation of fills↔ledger↔cash↔positions; mark-price restart semantics; realized/unrealized and fee edge cases |
-| Automation start/stop/restart/kill switch | Improved | Deterministic stop-vs-cycle tests, kill-switch-vs-submit/fill tests and locked-transaction re-evaluation are in place. Remaining: browser E2E and a hard guard for a cycle that is already inside order commit when stop arrives. |
-| Risk settings and breakers | Improved | Per-account editable policy is persisted, audited and enforced from locked DB state in submit and fill transactions; policy UI exists on the Risk & Safety page. Remaining: persisted breaker state across restarts, breaker history UI and browser E2E. |
+| Automation start/stop/restart/kill switch | Largely complete | A persisted run generation invalidates an in-flight cycle at the locked transaction (`AUTOMATION_STOPPED`); tests cover stale automation orders and fills. Remaining: browser E2E on the full runner journey. |
+| Risk settings and breakers | Largely complete | Per-account policy plus persisted breakers with operator reset, history, audit and a UI panel; active breakers survive restart and block orders/fills. Remaining: broader production alerting/SLO work. |
 | Backtest and compare results | Partial | Validate same config/evaluator as paper runner, chronological/no-lookahead/cost fixtures, long-run and edge-case tests, explicit data-quality and overfit caveats |
-| AI research → review → validate → deploy paused | Partial | Evidence fetch/verification or visibly unverified labels; approved config must be schema-mapped, backtested and risk-validated before application; red-team/evaluation and provider failover |
-| Authenticated dashboard under outage/empty/stale conditions | Improved, needs E2E | Routed pages, offline overlay, empty states and a 2D floor fallback exist. Remaining: browser E2E across roles, outage and expired-session states. |
-| Operations, monitoring and recovery | Partial | Structured redacted logs, trace correlation, actionable alerts/SLOs, backup/restore and operational recovery drill |
+| AI research → review → validate → deploy paused | Mostly complete | Evidence URLs are reachability-checked (HTTPS only, no redirects, private hosts blocked); deploy validates the strategy schema, risk budget and a deterministic smoke backtest before creating a PAUSED agent with mapped parameters. Remaining: prompt red-team/evaluation and provider failover. |
+| Authenticated dashboard under outage/empty/stale conditions | Improved, E2E passing | Routed pages, offline overlay, empty states, a degraded-feed banner and a 2D floor fallback exist. Playwright E2E covers roles, outage and session failure: 8/8 passed. |
+| Operations, monitoring and recovery | Improved | Structured redacted request logs with request ids, breaker metrics, alert examples and a runnable logical backup/restore drill (`docs/OPERATIONS.md`). Remaining: distributed tracing, alert routing, SLO dashboards and scheduled off-site backups. |
 
 ## Prioritized execution plan
 
@@ -78,6 +78,13 @@ This plan is a functional audit, not a claim that all workflows currently pass. 
 - [x] Populate the extended risk context (market freshness, symbol/portfolio/agent exposure from the refreshed snapshot, drawdown, rolling order-rate and execution-error window). Limits are reviewed prototype constants in `@vto/trading-domain`.
 - [x] Persist and load editable per-account risk policies (`vto_account_risk_policies`, `GET/PATCH /risk/policy`, audit log, version) and re-evaluate all context dimensions from locked database state inside submit, pending-order submit and fill transactions. Covered by PostgreSQL integration tests for policy enforcement in submit, policy-blocked fills and restored limits.
 - [x] Add deterministic race/failure-injection tests for submit-vs-kill-switch, fill-vs-kill-switch, fill/cancel, stop-vs-in-flight cycle, policy change vs fill and reconciliation fail-closed submission.
+- [x] Persist risk breakers with operator reset, history and audit; feed active breakers into the locked risk context and the `PERSISTED_BREAKER_ACTIVE` reason. Test trip -> block -> reset -> allow.
+- [x] Add membership re-check under the order lock (`MEMBERSHIP_REVOKED`) and tests for revoke-vs-submit races, concurrent sells and reserved resting-sell quantity.
+- [x] Add a deterministic synthetic order book with partial fills, ladder walk and dust sweep, plus matcher and restart recovery tests.
+- [x] Add agent decision traces (`vto_agent_decisions`) and a UI panel; add audit search with action/text/date filters.
+- [x] Add evidence reachability verification, deploy schema/budget/smoke validation and mapped strategy parameters on the PAUSED agent.
+- [x] Add structured request logs and `docs/OPERATIONS.md` with alert examples and a verified backup/restore drill.
+- [x] Playwright E2E specs for login, session failure, role matrix and offline states pass (8/8) with `scripts/run-e2e.sh`, which extracts missing Chromium libraries locally without root.
 - [x] Add the Risk & Safety page with the owner/admin policy editor, reconciliation report and emergency controls; the AI Trading Floor is the routed home page with an animated 3D office, agent-to-agent floor talk, camera presets and a 2D fallback.
 - [ ] Remaining failure injection: membership revocation during active requests, concurrent sells/reservations, database failover and browser E2E across roles.
 

@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import type { OrderProposal, PaperOrder } from '@vto/contracts';
-import { evaluatePaperOrder, PAPER_EXECUTION_ERROR_WINDOW_MS, type RiskContext } from '@vto/trading-domain';
+import type { OrderProposal, PaperOrder, RiskReason } from '@vto/contracts';
+import { evaluatePaperOrder, PAPER_EXECUTION_ERROR_WINDOW_MS, planPaperBookFill, type RiskContext } from '@vto/trading-domain';
 import { simulatePaperExecution } from './paper-execution.adapter';
 import { AgentsService } from '../agents/agents.service';
 import { MarketDataService } from '../market/market-data.service';
@@ -9,7 +9,23 @@ import { OfficeService } from '../office/office.service';
 import { PersistenceService } from '../persistence/persistence.service';
 import { RiskService } from '../risk/risk.service';
 import { TradingRepository } from './trading.repository';
-import type { RiskRuntimeInputs } from './locked-risk';
+import type { AutomationToken, RiskRuntimeInputs } from './locked-risk';
+import type { OrderDecisionMeta } from './orders.types';
+
+const PAPER_TAKER_RATE = 0.0004;
+const BREAKER_REASONS = new Set<RiskReason>([
+  'DAILY_LOSS_LIMIT', 'DRAWDOWN_LIMIT', 'ORDER_RATE_LIMIT', 'EXECUTION_ERROR_BREAKER', 'STALE_MARKET_DATA',
+]);
+const RISK_REASON_TOKENS: RiskReason[] = [
+  'KILL_SWITCH_ACTIVE', 'LIVE_MODE_DISABLED', 'UNKNOWN_SYMBOL', 'INVALID_QUANTITY', 'INVALID_PRICE',
+  'ORDER_NOTIONAL_LIMIT', 'DAILY_ORDER_LIMIT', 'DAILY_LOSS_LIMIT', 'STALE_MARKET_DATA', 'INVALID_RISK_CONTEXT',
+  'SYMBOL_EXPOSURE_LIMIT', 'PORTFOLIO_EXPOSURE_LIMIT', 'AGENT_EXPOSURE_LIMIT', 'DRAWDOWN_LIMIT', 'ORDER_RATE_LIMIT',
+  'EXECUTION_ERROR_BREAKER', 'PERSISTED_BREAKER_ACTIVE', 'AUTOMATION_STOPPED', 'MEMBERSHIP_REVOKED',
+];
+
+function parseFillBlockReasons(message: string): RiskReason[] {
+  return RISK_REASON_TOKENS.filter(reason => message.includes(reason));
+}
 
 @Injectable()
 export class OrdersService implements OnModuleInit {
@@ -83,7 +99,8 @@ export class OrdersService implements OnModuleInit {
     throw error;
   }
 
-  async submit(proposal: OrderProposal, accountId = 'default-paper'): Promise<PaperOrder> {
+  async submit(proposal: OrderProposal, accountId = 'default-paper', options: OrderDecisionMeta = {}): Promise<PaperOrder> {
+    const { actorUserId, automation } = options;
     await this.office.refreshAccount(accountId);
     if (this.tradingRepository.isEnabled()) await this.refresh(accountId);
     // Fail closed: an account with ledger drift cannot submit new paper orders until reconciliation passes.
@@ -127,10 +144,11 @@ export class OrdersService implements OnModuleInit {
       let result: PaperOrder;
       try {
         // The repository re-evaluates the full risk context from locked database rows and the persisted policy.
-        result = await this.tradingRepository.submitPendingOrder({ accountId, proposal, agent, runtime });
+        result = await this.tradingRepository.submitPendingOrder({ accountId, proposal, agent, runtime, actorUserId, automation });
       } catch (error) { this.mapAgentRaceError(error); }
       orders.unshift(result);
       idempotency.set(proposal.idempotencyKey, result);
+      if (result.status === 'REJECTED') await this.recordRejection(result, accountId, Boolean(automation));
       if (result.status === 'PENDING') await this.office.refreshAccount(accountId);
       this.office.addEvent(result.status === 'PENDING' ? 'PAPER_ORDER_PENDING' : 'ORDER_REJECTED',
         result.status === 'PENDING' ? `Resting ${proposal.side} limit order queued for paper execution at ${proposal.limitPrice}.` : `Resting paper order rejected: ${result.risk.reasons.join(', ')}`,
@@ -142,12 +160,13 @@ export class OrdersService implements OnModuleInit {
       let result: Awaited<ReturnType<TradingRepository['submitPaperOrder']>>;
       try {
         result = await this.tradingRepository.submitPaperOrder({
-          accountId, proposal, fillPrice, notionalUsd: notional, feeUsd: execution.feeUsd, agent, runtime,
+          accountId, proposal, fillPrice, notionalUsd: notional, feeUsd: execution.feeUsd, agent, runtime, actorUserId, automation,
         });
       } catch (error) { this.mapAgentRaceError(error); }
       const order = result.order;
       await this.office.refreshAccount(accountId);
       if (result.committed) {
+        if (order.status === 'REJECTED') await this.recordRejection(order, accountId, Boolean(automation));
         if (order.status === 'FILLED' && order.fillPrice !== null) {
           this.office.addEvent('PAPER_FILL', `${proposal.side} ${proposal.quantity} ${proposal.symbol} filled in simulation at ${order.fillPrice.toFixed(2)} (reference ${proposal.limitPrice.toFixed(2)}). Fee ${order.feesUsd} USD.`, proposal.agentId, accountId);
         } else {
@@ -161,6 +180,7 @@ export class OrdersService implements OnModuleInit {
 
     // In-memory mode (no PostgreSQL): evaluate with the account policy and in-memory office state.
     const policy = await this.risk.getPolicy(accountId);
+    const activeBreakers = await this.risk.activeBreakers(accountId);
     const snapshot = this.office.getPortfolio(accountId);
     const dailyLossUsd = Math.max(0, snapshot.startingCash - snapshot.equity);
     const dailyDrawdownPct = snapshot.startingCash > 0
@@ -193,6 +213,7 @@ export class OrdersService implements OnModuleInit {
       maxOrdersInWindow: policy.maxOrdersInWindow,
       executionErrorsInWindow: runtime.executionErrorsInWindow,
       maxExecutionErrorsInWindow: policy.maxExecutionErrorsInWindow,
+      activeBreakers,
     };
     const risk = evaluatePaperOrder(executionProposal, riskContext);
     if (notional > agentRiskBudgetUsd && !risk.reasons.includes('ORDER_NOTIONAL_LIMIT')) {
@@ -206,6 +227,7 @@ export class OrdersService implements OnModuleInit {
       const rejected: PaperOrder = { id: randomUUID(), proposal, status: 'REJECTED', mode: 'PAPER', notionalUsd: notional, feesUsd: 0, fillPrice: null, risk, createdAt: new Date().toISOString() };
       orders.unshift(rejected); idempotency.set(proposal.idempotencyKey, rejected);
       this.office.addEvent('ORDER_REJECTED', `Paper order rejected: ${risk.reasons.join(', ')}`, proposal.agentId, accountId);
+      await this.recordRejection(rejected, accountId, Boolean(automation));
       void this.persist(accountId).catch(error => console.error('VTO order persistence failed', error));
       return rejected;
     }
@@ -218,7 +240,17 @@ export class OrdersService implements OnModuleInit {
     return filled;
   }
 
-  async applyFill(orderId: string, quantity: number, referencePrice: number, accountId = 'default-paper'): Promise<PaperOrder> {
+  /** Persists breaker trips for a rejected order. Non-breaker reasons are ignored. */
+  private async recordRejection(order: PaperOrder, accountId: string, automated: boolean): Promise<void> {
+    const reasons = order.risk.reasons.filter(reason => BREAKER_REASONS.has(reason));
+    if (reasons.length === 0) return;
+    await this.risk.recordBreakerTrips(accountId, order.risk.reasons, {
+      orderId: order.id, source: automated ? 'AUTOMATION' : 'ORDER_API',
+      details: { reasons, agentId: order.proposal.agentId ?? null },
+    });
+  }
+
+  async applyFill(orderId: string, quantity: number, referencePrice: number, accountId = 'default-paper', automation?: AutomationToken): Promise<PaperOrder> {
     if (!this.tradingRepository.isEnabled()) throw new BadRequestException('Resting paper orders require PostgreSQL.');
     const order = this.ordersFor(accountId).find(item => item.id === orderId) ?? (await this.tradingRepository.listOrders(2000, accountId)).find(item => item.id === orderId);
     if (!order) throw new BadRequestException('Paper order not found.');
@@ -231,10 +263,16 @@ export class OrdersService implements OnModuleInit {
     let updated: PaperOrder;
     try {
       // The fill transaction re-evaluates the full risk context from locked state.
-      updated = await this.tradingRepository.applyPaperFill(orderId, quantity, execution.fillPrice, execution.feeUsd, accountId, this.runtime(accountId));
+      updated = await this.tradingRepository.applyPaperFill(orderId, quantity, execution.fillPrice, execution.feeUsd, accountId, this.runtime(accountId), automation);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (!message.includes('risk checks') && !message.includes('kill switch')) this.recordExecutionError(accountId);
+      if (message.includes('risk checks')) {
+        await this.risk.recordBreakerTrips(accountId, parseFillBlockReasons(message), {
+          orderId, source: automation ? 'AUTOMATION' : 'ORDER_API',
+        });
+      } else if (!message.includes('kill switch') && !message.includes('automation runner stopped')) {
+        this.recordExecutionError(accountId);
+      }
       throw new BadRequestException(message || 'Paper fill failed.');
     }
     const orders=this.ordersFor(accountId);
@@ -259,7 +297,7 @@ export class OrdersService implements OnModuleInit {
     return updated;
   }
 
-  async matchOpenOrders(getMarketPrice: (symbol: string) => number, accountId = 'default-paper'): Promise<number> {
+  async matchOpenOrders(getMarketPrice: (symbol: string) => number, accountId = 'default-paper', automation?: AutomationToken): Promise<number> {
     if (!this.tradingRepository.isEnabled()) return 0;
     let fills = 0;
     const openOrders = this.ordersFor(accountId).filter(order => order.status === 'PENDING' || order.status === 'PARTIALLY_FILLED');
@@ -270,15 +308,22 @@ export class OrdersService implements OnModuleInit {
         : marketPrice >= order.proposal.limitPrice;
       if (!crossed) continue;
       const remaining = order.proposal.quantity - (order.filledQuantity ?? 0);
-      // Deterministic simulated liquidity: at most 25% of the remaining size per
-      // automation cycle. This is explicitly a paper fill model, not an order book.
-      const candidate = Math.floor(remaining * 0.25 * 1_000_000) / 1_000_000;
-      const quantity = candidate < 0.000001 ? remaining : candidate;
+      // Simulated order book: the order walks a synthetic ladder of price levels
+      // within its limit, and each cycle can only take a slice of top-level depth.
+      // applyFill adds the paper taker spread/slippage on top of the walk price.
+      const effectiveLimit = order.proposal.side === 'BUY'
+        ? order.proposal.limitPrice / (1 + PAPER_TAKER_RATE)
+        : order.proposal.limitPrice / (1 - PAPER_TAKER_RATE);
+      const plan = planPaperBookFill({
+        side: order.proposal.side, remainingQuantity: remaining, limitPrice: effectiveLimit, marketPrice,
+      });
+      if (plan.fillQuantity <= 0 || plan.averagePrice === null) continue;
       try {
-        await this.applyFill(order.id, quantity, marketPrice, accountId);
+        await this.applyFill(order.id, plan.fillQuantity, plan.averagePrice, accountId, automation);
         fills += 1;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
+        if (message.includes('automation runner stopped')) break;
         if (!message.includes('limit') && !message.includes('slippage') && !message.includes('no longer open') && !message.includes('remaining order quantity')) throw error;
       }
     }

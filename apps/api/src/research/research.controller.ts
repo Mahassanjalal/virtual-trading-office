@@ -38,6 +38,12 @@ export class ResearchController {
     return this.research.review(this.user(request),id,'REJECT',body?.comment);
   }
 
+  @Roles('OWNER','ADMIN','RESEARCHER')
+  @Post(':id/verify-evidence')
+  verifyEvidence(@Req() request: Request,@Param('id') id: string) {
+    return this.research.recheckEvidence(this.user(request),id);
+  }
+
   @Roles('OWNER','ADMIN','OPERATOR')
   @Post(':id/deploy-paper')
   deployPaper(@Req() request: Request,@Param('id') id: string) {

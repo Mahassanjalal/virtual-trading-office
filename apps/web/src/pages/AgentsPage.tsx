@@ -1,16 +1,60 @@
-import { useEffect, useState } from 'react';
-import { Pause, Play } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Pause, Play, RefreshCw } from 'lucide-react';
 import { PageHeader } from '../components/PageHeader';
 import { useAccount } from '../account/AccountContext';
 import { useAuth } from '../auth/AuthContext';
 import { AgentConfigPanel } from '../AgentConfigPanel';
 import { AgentCreationPanel } from '../AgentCreationPanel';
-import type { ApiAgent } from '../api';
+import { vtoApi, type ApiAgent, type ApiAgentDecision } from '../api';
+
+function DecisionTrace({ agentId, online, refreshKey }: { agentId: string; online: boolean; refreshKey: number }) {
+  const [decisions, setDecisions] = useState<ApiAgentDecision[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const load = useCallback(async () => {
+    if (!online || !agentId) return;
+    setLoading(true); setError(null);
+    try { setDecisions(await vtoApi.agentDecisions(agentId, 20)); }
+    catch (caught) { setError(caught instanceof Error ? caught.message : 'Unable to load decision traces.'); }
+    finally { setLoading(false); }
+  }, [online, agentId]);
+
+  useEffect(() => {
+    void load();
+    const timer = window.setInterval(() => void load(), 15000);
+    return () => window.clearInterval(timer);
+  }, [load, refreshKey]);
+
+  return <section className="card decision-card" style={{ marginTop: 12 }}>
+    <div className="card-head">
+      <div><strong>Decision trace</strong><span>Why this agent acted or skipped: signal, risk outcome, order link and config version</span></div>
+      <button type="button" className="btn ghost" onClick={() => void load()} disabled={!online || loading}>
+        <RefreshCw size={13} /> {loading ? 'Loading…' : 'Refresh'}
+      </button>
+    </div>
+    {error && <p className="inline-error" role="alert">{error}</p>}
+    {decisions.length === 0
+      ? <p className="empty-state">{online ? 'No decisions recorded yet. Traces appear when the strategy runner evaluates this agent (HOLD signals are not traced).' : 'Decision traces need the account API.'}</p>
+      : <div className="table-wrap"><table className="data-table">
+        <thead><tr><th>Time</th><th>Action</th><th>Reason</th><th>Risk</th><th>Order</th><th>Config</th></tr></thead>
+        <tbody>{decisions.map(item => <tr key={item.decisionId}>
+          <td>{new Date(item.decidedAt).toLocaleTimeString()}</td>
+          <td><em className={`tag ${item.action === 'SKIPPED' ? '' : item.action === 'BUY' ? 'ok' : 'warn'}`}>{item.action}</em></td>
+          <td>{item.reason}{Object.keys(item.detail).length > 0 ? <small className="trace-detail"> {JSON.stringify(item.detail)}</small> : null}</td>
+          <td>{item.riskApproved === null ? '—' : item.riskApproved ? 'APPROVED' : `REJECTED${item.riskReasons.length ? ` (${item.riskReasons.join(', ')})` : ''}`}</td>
+          <td>{item.orderId ? <code title={item.orderId}>{item.orderId.slice(0, 8)}</code> : '—'}{item.orderStatus ? ` · ${item.orderStatus}` : ''}</td>
+          <td>v{item.configVersion}</td>
+        </tr>)}</tbody>
+      </table></div>}
+  </section>;
+}
 
 export default function AgentsPage() {
   const { role } = useAuth();
   const { data, online, busy, refresh, setAgentStatus, actionError } = useAccount();
   const [selectedId, setSelectedId] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
   const canControl = ['OWNER', 'ADMIN', 'OPERATOR'].includes(role);
   const selected = data.agents.find(agent => agent.id === selectedId) ?? data.agents[0];
 
@@ -41,7 +85,8 @@ export default function AgentsPage() {
               {selected.status === 'ACTIVE' ? <Pause size={14} /> : <Play size={14} />} {selected.status === 'ACTIVE' ? 'Pause agent' : 'Activate agent'}
             </button>}
           </div>
-          <AgentConfigPanel agent={selected as ApiAgent} online={online} role={role} onSaved={async () => { await refresh(); }} />
+          <AgentConfigPanel agent={selected as ApiAgent} online={online} role={role} onSaved={async () => { await refresh(); setRefreshKey(key => key + 1); }} />
+          <DecisionTrace agentId={selected.id} online={online} refreshKey={refreshKey} />
         </div>}
       </section>
       <div className="agents-side">
@@ -52,10 +97,11 @@ export default function AgentsPage() {
         <section className="card safety-card">
           <strong>How paper agents work</strong>
           <ul>
-            <li>Each agent runs a deterministic built-in strategy on public market history.</li>
+            <li>Each agent runs a deterministic built-in strategy on public market history. The Regime trend strategy trades only when the EMA gap is clear and ATR volatility stays under its ceiling.</li>
             <li>Orders pass the account risk policy inside the locked database transaction.</li>
             <li>Pause or stop an agent before editing its strategy parameters.</li>
             <li>Only an operator, admin or owner can start the strategy runner.</li>
+            <li>Every buy, sell and skipped signal is traced; simulated results never prove future profit.</li>
           </ul>
         </section>
       </div>

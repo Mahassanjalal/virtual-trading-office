@@ -31,14 +31,14 @@ The MVP is complete only when the following critical journeys pass end-to-end on
 | Account isolation | normalized account state, account-scoped queries, membership validation and automation leases | **Implemented with gaps:** stress/failure tests across concurrent API calls and account-specific caches are not exhaustive |
 | Market data | public Binance polling, candles, gap repair, secondary URL, socket fan-out, stale checks | **Partial:** deeper pagination/backfill, deterministic provider contract/failover tests, timestamp/market-hours semantics and user-facing degraded-state UX |
 | Agents / strategies | CRUD basics, status lifecycle, eight built-in deterministic strategy names, bounded strategy parameters stored on agents and consumed by automation/backtest evaluator; config version 1 is persisted | **Partial:** delete/archive, decision trace and agent performance detail incomplete; agent config editor and revision history UI are now present |
-| Risk / kill switch | editable per-account policy (notional, daily orders/loss, symbol/portfolio/agent exposure, drawdown, order rate, execution-error breaker) persisted and audited; full context re-evaluated from locked DB state in submit and fill transactions; kill switch cancellations and race tests | **Improved:** breaker state is in memory per API process; persistent breaker history across restarts and browser E2E remain |
-| Orders / paper execution | immediate simulated fills, GTC/partial lifecycle, cancellation, fee/ledger transactions, account blotter | **Partial:** manual fill API and deterministic 25% liquidity approximation; realistic queue/depth/latency and concurrency cancellation/fill race tests pending |
-| Portfolio / accounting | normalized balance, fill, ledger, position and snapshot refresh | **Partial:** independent reconciliation invariants, mark-to-market edge cases and restart/concurrent stress coverage needed |
-| Automation | operator start/stop, account timers, advisory locks, stale-data and kill-switch stop, deterministic stop-vs-cycle tests, transaction-boundary risk re-check | **Improved:** a cycle already inside order commit can still finish when stop arrives; browser E2E pending |
-| Backtesting | candle replay, next-candle open, costs, walk-forward, benchmark, saved runs | **Partial:** paper/backtest evaluator and config are not yet guaranteed identical; long-run fixtures, overfit diagnostics and edge-case validation missing |
-| AI research | provider allowlist, schema validation, usage budgets, independent review, paused deployment | **Partial:** evidence URLs are unverified; model eval/red-team and provider failover absent; proposal parameters are metadata only and not deployable engine config |
-| Observability / operations | readiness, basic Prometheus metrics, DB fan-out | **Partial:** structured/redacted logs, tracing, alert routing, SLOs, backup/restore and recovery drills |
-| CI / test suite | build/typecheck/lint/unit and PostgreSQL integration CI | **Partial:** latest CI can establish compile/test status, but critical end-to-end browser journeys and adversarial race/failure tests still required |
+| Risk / kill switch | editable per-account policy persisted and audited; persisted breakers with operator reset, history, audit and `PERSISTED_BREAKER_ACTIVE` reason; locked submit/fill re-evaluation; kill-switch and breaker race tests | **Implemented with gaps:** browser E2E covers roles and offline panic controls (8/8 passed); a dedicated breaker-reset E2E and production alerting remain |
+| Orders / paper execution | immediate simulated fills, GTC/partial lifecycle, cancellation, fee/ledger transactions, account blotter | **Improved:** deterministic five-level synthetic order book with participation, ladder walk, partial fills, dust sweep and restart recovery. Queue priority/latency and real depth remain simplified |
+| Portfolio / accounting | normalized balance, fill, ledger, position and snapshot refresh | **Improved:** reconciliation invariants and restart/concurrency coverage; deeper mark-to-market edge-case fixtures remain |
+| Automation | operator start/stop, account timers, advisory locks, stale-data and kill-switch stop, persisted run generation invalidating in-flight orders/fills after stop, restart-stopped | **Largely implemented:** full browser runner E2E pending |
+| Backtesting | candle replay, next-candle open, costs, walk-forward, benchmark, saved runs | **Partial:** deterministic shared evaluator/config; long-run fixtures and overfit diagnostics missing |
+| AI research | provider allowlist, schema validation, usage budgets, independent review, paused deployment, evidence reachability checks and deploy schema/budget/smoke validation | **Improved:** prompt red-team/evaluation and provider failover absent |
+| Observability / operations | readiness, Prometheus metrics, DB fan-out, structured JSON request logs with request ids, breaker metric, alert examples, verified logical backup/restore drill | **Improved:** distributed tracing, alert routing, SLO dashboards and scheduled off-site backups |
+| CI / test suite | local build/typecheck/lint/unit and PostgreSQL integration tests; Playwright specs for roles/offline/session | **Improved:** CI removed at owner request; Playwright suite (8 specs) passes locally via `scripts/run-e2e.sh` |
 
 ## Critical completion sequence
 
@@ -46,16 +46,16 @@ The MVP is complete only when the following critical journeys pass end-to-end on
 - [x] Add bounded, typed strategy parameters to agent creation, persistence and shared automation/backtest evaluator (initial config version persisted).
 - [x] Add API config-edit/version history and audit each config revision.
 - [x] Add config-edit/version-history UI backed by account-scoped immutable revisions.
-- [ ] Independently approve AI-proposed config before activation.
-- [x] Expanded deterministic risk checks to symbol/portfolio/agent exposure, drawdown, stale data, order-rate and execution-error breakers. Per-account editable risk policy is now persisted, audited and re-evaluated from locked DB state in submit, pending-order submit and fill transactions; breaker history persistence across restarts remains open.
-- [x] Add deterministic kill-switch/fill/submit race tests, stop-vs-cycle tests, policy-vs-fill tests and reconciliation fail-closed tests. Remaining: membership revocation under load, concurrent sells/reservations and browser E2E.
+- [x] Independently approve AI-proposed config before activation; deploy now validates parameters, budget and a smoke backtest and stores the mapped config on a PAUSED agent.
+- [x] Expanded deterministic risk checks to symbol/portfolio/agent exposure, drawdown, stale data, order-rate and execution-error breakers. Per-account editable risk policy is persisted, audited and re-evaluated from locked DB state in submit, pending-order submit and fill transactions; breakers are persisted with operator reset, history, audit and restart survival.
+- [x] Add deterministic kill-switch/fill/submit race tests, stop-vs-cycle tests, policy-vs-fill tests, reconciliation fail-closed tests, membership revocation races, concurrent sells/reservations and restart recovery.
 - [x] Added an independent reconciliation evaluator, PostgreSQL repository snapshot check (`GET /orders/reconciliation`), readiness drift failure and order-submission fail-closed guard, with integration coverage for injected cash drift.
 - [x] Agent creation, config editing, recent config revision history and backtest parameter editing are now present in the dashboard for authorized roles.
 - [x] OWNER/ADMIN member management UI now supports user provisioning, adding existing users, listing members and revocation.
-- [ ] Complete remaining operator journeys: risk settings, provider status, full order history, and audit/decision detail.
-- [ ] Add evidence retrieval/verification and make unverifiable references explicitly labeled before approval; require backtest/risk validation for config activation.
-- [ ] Complete local install/restart/recovery smoke tests and browser-based owner/operator/viewer acceptance tests.
-- [ ] Add structured redacted logs, trace correlation, actionable alert definitions and backup/restore drill.
+- [x] Complete remaining operator journeys: risk settings, breaker reset/history, provider degraded banner, audit search and agent decision traces.
+- [x] Add evidence reachability verification with explicit VERIFIED/UNREACHABLE/INVALID labels; require schema, budget and smoke-backtest validation before deployment.
+- [x] Complete local restart/recovery smoke tests and a verified logical backup/restore drill. Playwright owner/operator/viewer specs pass (8/8) using the local library setup script.
+- [x] Add structured redacted logs, request-id correlation, alert-rule examples and a backup/restore drill runbook.
 
 ## Validation rule
 

@@ -29,6 +29,13 @@ The routed home page. Agents sit at desks, type while the paper runner is on, wa
 | ![Research proposals](docs/screenshots/12-research.jpg) **Research.** AI or human proposals; independent approval required before deployment. | ![Backtests page](docs/screenshots/13-backtests.jpg) **Backtests.** Deterministic candle replay with fees, slippage and drawdown caveats. |
 | ![Team management](docs/screenshots/14-team.jpg) **Team.** Account members, roles and paper account provisioning. | ![Risk and safety page](docs/screenshots/15-risk-safety.jpg) **Risk & Safety.** Editable per-account policy, emergency controls and ledger reconciliation. |
 
+### Safety and ops hardening
+
+| | |
+|---|---|
+| ![Persisted risk breakers and audit journal](docs/screenshots/16-risk-breakers-audit.jpg) **Breakers and audit.** Persisted breakers with operator reset, breaker history and searchable audit journal. | ![Agent decision trace](docs/screenshots/17-agent-decision-trace.jpg) **Decision trace.** Each buy, sell and skipped signal records its reason, risk outcome, order link and config version. |
+| ![Research evidence verification](docs/screenshots/18-research-evidence.jpg) **Evidence checks.** Research evidence links are fetched without redirects and labelled VERIFIED, UNREACHABLE or INVALID; deploy validation is shown after deployment. | |
+
 ## Implemented
 - React/Vite/Three.js virtual office with agent desks, portfolio view, event journal and operator kill switch.
 - Routed multi-page web UI with the animated AI Trading Floor as the home page (walking/talking agents with speech bubbles, live floor-talk thread, event reactions, camera presets, 2D fallback) plus Dashboard, Market, Orders, Agents, Research, Backtests, Team and Risk & Safety pages backed by one account data provider.
@@ -51,14 +58,23 @@ The routed home page. Agents sit at desks, type while the paper runner is on, wa
 - Human-governed strategy proposals with independent approval/rejection and paper deployment that creates a PAUSED agent.
 - AI-assisted strategy proposal generation through an allowlisted OpenAI-compatible provider, strict output validation, token/cost metadata, failure audit, account-level daily/concurrency budgets and mandatory independent human approval.
 - Prometheus-format operational metrics and readiness checks.
-- Latest PR #3 CI passed build, typecheck, lint and PostgreSQL 16-backed tests, including the AI research provider and governance tests.
+- Persisted account risk breakers (`vto_account_breakers`, `vto_breaker_events`) with active state across restarts, operator reset endpoint and UI, breaker history and `vto_risk_breaker_active` gauge. Active breakers block new orders and fills until deliberately reset.
+- Automation run generations: start/stop bump a persisted generation; an in-flight cycle whose generation is stale cannot commit an order or fill after stop (`AUTOMATION_STOPPED`). Restart never auto-starts a runner.
+- Membership re-check inside the locked order transaction (`MEMBERSHIP_REVOKED`), plus concurrency tests for revocation races and competing sells/reserved position quantity.
+- Simulated five-level paper order book with per-cycle participation, ladder walking, partial fills and a dust sweep; restart recovery keeps pending orders, kill switch and breakers.
+- Agent decision traces (`vto_agent_decisions`, `GET /agents/:id/decisions`) for every buy, sell and skipped signal, with reason, risk decision, order link and config version.
+- New deterministic `Regime trend` strategy (EMA gap plus ATR volatility ceiling) with validated parameters, defaults in the agent and backtest forms and a research-provider entry.
+- Research evidence verification without redirects (HTTPS only, private hosts blocked) and pre-deploy validation of strategy schema, risk budget ($1–$1,000) and a deterministic smoke backtest; the PAUSED agent stores mapped parameters and a config-version row.
+- Audit search (`GET /audit`) with action, text, date range and pagination, read-only for owner/admin.
+- Structured JSON request logs with `X-Request-Id` correlation (no query strings, headers or bodies), plus `docs/OPERATIONS.md` with alert examples and a runnable logical backup/restore drill.
+- Playwright E2E suite (`e2e/`) for login, session failure, role matrix and offline/degraded states. All 8 specs pass against the local paper app (PostgreSQL on 5432, API on 3001, Vite on 3000). On a VM without Chromium system libraries, `scripts/run-e2e.sh` extracts local library copies and runs the suite without root.
 
 ## Important limitations
 - Paper-only. No broker adapter, broker credentials, broker order route or real-money execution. `LIVE_TRADING_ENABLED=false` remains mandatory.
-- GTC orders use a simplified simulated-liquidity model (up to 25% of remaining quantity per automation cycle), not exchange depth, queue priority, latency or realistic market impact.
+- GTC orders use a deterministic synthetic order book (five levels, fixed notional depth, up to 25% of the remaining order per cycle, dust sweep), not exchange depth, queue priority, latency or real market impact.
 - Market WebSocket events contain public market data only. Private account-event WebSocket delivery is not implemented.
-- Metrics are basic process/application counters; distributed tracing, structured logs, alert routing and SLO dashboards remain outstanding.
-- AI research generation creates a proposal only. It does not approve, deploy, activate agents or submit orders. Evidence URLs are user-supplied references and are not independently fetched or verified. Model evaluation and prompt red-team pipelines remain outstanding. AI proposal parameters are not automatically translated into runtime strategy config; manual agent API creation supports validated strategy-specific config.
+- Structured request logs and request ids are implemented; distributed tracing, alert routing, SLO dashboards and automated backup scheduling remain outstanding.
+- AI research generation creates a proposal only. It does not approve, deploy, activate agents or submit orders. Evidence URLs are checked for reachability, not truth or quality. Model evaluation and prompt red-team pipelines remain outstanding.
 - Provider token cost is only estimated when both input and output per-million token rates are configured.
 - Deep historical pagination/backfill and comprehensive provider failover testing remain outstanding.
 
@@ -75,7 +91,7 @@ pnpm dev
 
 API: http://localhost:3000/api/v1 · Web: http://localhost:5173
 
-The web dev server allows localhost and direct IPs only. To expose a preview under another hostname, start Vite with `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=<exact-preview-hostname>`; no tracked config allows all hosts.
+The web dev server allows localhost and direct IPs only. To expose a preview under another hostname, start Vite with `VTO_ALLOWED_HOSTS=<exact-preview-hostname>` (comma-separated for more than one) and point the proxy at the API with `VTO_API_TARGET=http://127.0.0.1:3001`. No tracked config allows all hosts.
 
 ## Checks
 ```bash
@@ -83,6 +99,13 @@ pnpm test
 pnpm typecheck
 pnpm lint
 pnpm build
+
+# Browser E2E (start PostgreSQL, the API and the web server first)
+pnpm exec playwright install chromium
+E2E_BASE_URL=http://127.0.0.1:3000 pnpm test:e2e
+
+# VM without Chromium system libraries (no root needed)
+E2E_BASE_URL=http://127.0.0.1:3000 scripts/run-e2e.sh
 ```
 
 ## Documentation
@@ -93,4 +116,6 @@ pnpm build
 - [API reference](apps/api/README.md)
 - [Coding agent instructions](AGENTS.md)
 
-GitHub Actions runs build, typecheck, lint and tests against PostgreSQL 16 for pull requests.
+- [Operations runbook](docs/OPERATIONS.md)
+
+CI is removed at the owner's request. Run the checks locally. Integration tests need `DATABASE_URL`; they skip without it.
