@@ -2,7 +2,16 @@ import { useState } from 'react';
 import { BarChart3, Play } from 'lucide-react';
 import { vtoApi, type BacktestResult } from './api';
 
-const DEFAULT_PARAMS:Record<string,Record<string,number>>={'Trend following':{fastEmaPeriod:5,slowEmaPeriod:15},'Trend confirmation':{fastEmaPeriod:5,slowEmaPeriod:15},Momentum:{momentumLookback:12,momentumThresholdPct:0.25},'Mean reversion':{rsiPeriod:14,rsiOversold:35,rsiOverbought:65},'RSI signals':{rsiPeriod:14,rsiOversold:30,rsiOverbought:70},Breakout:{breakoutLookback:20},'Volatility filter':{momentumLookback:8,momentumThresholdPct:0.3},'Paper scalper':{momentumLookback:4,momentumThresholdPct:0.12}};
+const DEFAULT_PARAMS:Record<string,Record<string,number>>={
+ 'Trend following':{fastEmaPeriod:5,slowEmaPeriod:15},
+ 'Trend confirmation':{fastEmaPeriod:5,slowEmaPeriod:15},
+ Momentum:{momentumLookback:12,momentumThresholdPct:0.25},
+ 'Mean reversion':{rsiPeriod:14,rsiOversold:35,rsiOverbought:65},
+ 'RSI signals':{rsiPeriod:14,rsiOversold:30,rsiOverbought:70},
+ Breakout:{breakoutLookback:20},
+ 'Volatility filter':{momentumLookback:8,momentumThresholdPct:0.3},
+ 'Paper scalper':{momentumLookback:4,momentumThresholdPct:0.12},
+};
 const EXAMPLE = JSON.stringify(Array.from({ length: 40 }, (_, i) => {
   const close = 100 + i * 0.8 + Math.sin(i / 2) * 3;
   return { timestamp: new Date(Date.UTC(2025, 0, 1 + i)).toISOString(), open: close - 0.4, high: close + 1, low: close - 1, close, volume: 1000 + i * 10 };
@@ -10,6 +19,7 @@ const EXAMPLE = JSON.stringify(Array.from({ length: 40 }, (_, i) => {
 
 export default function BacktestPanel() {
   const [strategy, setStrategy] = useState('Trend following');
+  const [parameters,setParameters]=useState(JSON.stringify(DEFAULT_PARAMS['Trend following'],null,2));
   const [raw, setRaw] = useState(EXAMPLE);
   const [result, setResult] = useState<BacktestResult | null>(null);
   const [error, setError] = useState('');
@@ -19,7 +29,9 @@ export default function BacktestPanel() {
     try {
       const candles = JSON.parse(raw);
       if (!Array.isArray(candles)) throw new Error('Candle input must be a JSON array.');
-      setResult(await vtoApi.runBacktest({ strategy, candles, options: { startingCashUsd: 10000, feeRate: 0.001, slippageBps: 5, positionFraction: 0.25 } }));
+      const strategyParameters:unknown=JSON.parse(parameters);
+      if(!strategyParameters||typeof strategyParameters!=='object'||Array.isArray(strategyParameters)||Object.values(strategyParameters as Record<string,unknown>).some(value=>typeof value!=='number'||!Number.isFinite(value)))throw new Error('Strategy parameters must be a JSON object containing finite numbers.');
+      setResult(await vtoApi.runBacktest({ strategy, candles, options: { startingCashUsd: 10000, feeRate: 0.001, slippageBps: 5, positionFraction: 0.25, strategyParameters:strategyParameters as Record<string,number> } }));
     } catch (e) { setError(e instanceof Error ? e.message : 'Backtest request failed.'); }
     finally { setBusy(false); }
   }
