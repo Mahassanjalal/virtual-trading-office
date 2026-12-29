@@ -62,6 +62,16 @@ export class PersistenceService implements OnModuleInit, OnModuleDestroy {
   }
   isEnabled(): boolean { return this.ready; }
 
+  async checkHealth(): Promise<boolean> {
+    if (!this.ready || !this.pool) return false;
+    try {
+      await this.pool.query('SELECT 1');
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
     if (!this.ready || !this.pool) throw new Error('PostgreSQL persistence is not configured; transactional writes are unavailable.');
     const client = await this.pool.connect();
