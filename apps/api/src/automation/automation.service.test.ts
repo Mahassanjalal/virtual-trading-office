@@ -35,7 +35,7 @@ describe('AutomationService account metrics',()=>{
 
   it('does not acknowledge stop until the in-flight cycle has settled',async()=>{
     let releaseRefresh!:()=>void;
-    office.refreshAccount.mockImplementationOnce(()=>new Promise<void>(resolve=>{releaseRefresh=resolve;}));
+    office.refreshAccount.mockImplementationOnce(()=>new Promise<undefined>(resolve=>{releaseRefresh=()=>resolve(undefined);}));
     service=new AutomationService(
       agents as unknown as AgentsService,market as unknown as MarketDataService,
       orders as unknown as OrdersService,office as unknown as OfficeService,
