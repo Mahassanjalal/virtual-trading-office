@@ -4,5 +4,6 @@ export class CreateAgentDto {
   @IsString() @MinLength(2) @MaxLength(32) name!: string;
   @IsString() @IsIn([...PAPER_SYMBOL_ALLOWLIST]) symbol!: string;
   @IsString() @MinLength(2) @MaxLength(64) strategy!: string;
-  @IsOptional() @IsNumber() @Min(1) @Max(1000) riskBudgetUsd?: number;\n  @IsOptional() @IsObject() strategyParameters?: Record<string,number>;
+  @IsOptional() @IsNumber() @Min(1) @Max(1000) riskBudgetUsd?: number;
+  @IsOptional() @IsObject() strategyParameters?: Record<string,number>;
 }
