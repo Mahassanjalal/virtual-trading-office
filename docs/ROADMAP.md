@@ -25,10 +25,10 @@
 - [x] PostgreSQL-backed bearer sessions, brute-force throttling, membership role resolution and route-level RBAC.
 - [x] Account-scoped order caches, backtest histories, event reads and normalized order reconciliation.
 - [x] PostgreSQL integration tests for cross-account isolation, idempotency, kill-switch separation and concurrent cash reservations.
-- [ ] Failure-injection coverage for account membership revocation during active concurrent requests.
+- [ ] Failure-injection coverage for account membership revocation during active concurrent requests.\n- [ ] Agent strategy config edit/version history UI and independent approval of AI-proposed config before it can be applied.
 
 ## Milestone 4 — Realistic paper execution
-- [x] Long-only immediate paper fills, idempotency, risk limits, fees, spread and slippage.
+- [x] Long-only immediate paper fills, idempotency, risk limits, fees, spread and slippage.\n- [x] Strategy-specific validated parameters stored on each agent; automation and backtests share the same deterministic evaluator; parameter schema version is persisted.
 - [x] Broker-independent internal paper execution adapter; no broker network path or credentials.
 - [x] GTC pending orders, partial/filled/cancelled/rejected states, transactional fill accounting and deterministic partial-liquidity matcher.
 - [x] Database order lifecycle reconciliation across all paper accounts.
@@ -63,4 +63,4 @@
 The application remains a paper-trading simulation. No broker adapter, broker credentials, real-money order route or live execution service is implemented. `LIVE_TRADING_ENABLED=false` is mandatory. Simulated results are not evidence of profitability or future performance.
 
 ## Current status
-The multi-account paper trading, AI research generation and concurrent account-runner changes are on draft PR #3. Latest prior CI run #212 passed build, typecheck, lint and PostgreSQL 16-backed tests before the fresh audit fixes. CI is rerunning against the latest audit commits; do not consider the latest additions validated until that run succeeds. No PR is merged by this work.
+The multi-account paper trading, AI research generation, account API outage guard, and configurable strategy evaluator changes are on draft PR #3. Latest prior CI run #232 passed build, typecheck, lint and PostgreSQL 16-backed tests before the functional audit/config changes. CI must rerun against the latest commits; do not consider these newest changes validated until that run succeeds. No PR is merged by this work.
