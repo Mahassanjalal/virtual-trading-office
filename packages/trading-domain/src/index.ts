@@ -45,39 +45,109 @@ export function calculateRsi(values: number[], period = 14): number | null {
   if (losses === 0) return gains === 0 ? 50 : 100;
   return 100 - 100 / (1 + gains / losses);
 }
-export function evaluateStrategy(strategy: string, prices: number[]): StrategySignal {
+export interface StrategyParameters {
+  fastEmaPeriod?: number;
+  slowEmaPeriod?: number;
+  breakoutLookback?: number;
+  rsiPeriod?: number;
+  rsiOversold?: number;
+  rsiOverbought?: number;
+  momentumLookback?: number;
+  momentumThresholdPct?: number;
+}
+export const PAPER_STRATEGY_NAMES = [
+  'Trend following', 'Momentum', 'Mean reversion', 'Breakout',
+  'Volatility filter', 'Paper scalper', 'RSI signals', 'Trend confirmation',
+] as const;
+type StrategyKey = 'trend'|'momentum'|'mean-reversion'|'breakout'|'volatility'|'scalper'|'rsi';
+function strategyKey(strategy: string): StrategyKey {
+  const normalized = strategy.trim().toLowerCase();
+  if (normalized === 'trend following' || normalized === 'trend confirmation') return 'trend';
+  if (normalized === 'momentum') return 'momentum';
+  if (normalized === 'mean reversion') return 'mean-reversion';
+  if (normalized === 'breakout') return 'breakout';
+  if (normalized === 'volatility filter') return 'volatility';
+  if (normalized === 'paper scalper') return 'scalper';
+  if (normalized === 'rsi signals') return 'rsi';
+  throw new Error(`Unsupported paper strategy: ${strategy}`);
+}
+export function validateStrategyParameters(strategy: string, input: StrategyParameters = {}): StrategyParameters {
+  const key = strategyKey(strategy);
+  const allowed: Record<StrategyKey, (keyof StrategyParameters)[]> = {
+    trend: ['fastEmaPeriod','slowEmaPeriod'],
+    momentum: ['momentumLookback','momentumThresholdPct'],
+    'mean-reversion': ['rsiPeriod','rsiOversold','rsiOverbought'],
+    breakout: ['breakoutLookback'],
+    volatility: ['momentumLookback','momentumThresholdPct'],
+    scalper: ['momentumLookback','momentumThresholdPct'],
+    rsi: ['rsiPeriod','rsiOversold','rsiOverbought'],
+  };
+  for (const name of Object.keys(input) as (keyof StrategyParameters)[]) {
+    if (!allowed[key].includes(name)) throw new Error(`Parameter ${name} is not supported for ${strategy}.`);
+    const value = input[name];
+    if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`Parameter ${name} must be a finite number.`);
+  }
+  const defaults: StrategyParameters = key === 'trend' ? {fastEmaPeriod:5,slowEmaPeriod:15}
+    : key === 'breakout' ? {breakoutLookback:20}
+    : key === 'mean-reversion' ? {rsiPeriod:14,rsiOversold:35,rsiOverbought:65}
+    : key === 'rsi' ? {rsiPeriod:14,rsiOversold:30,rsiOverbought:70}
+    : key === 'scalper' ? {momentumLookback:4,momentumThresholdPct:0.12}
+    : key === 'volatility' ? {momentumLookback:8,momentumThresholdPct:0.3}
+    : {momentumLookback:12,momentumThresholdPct:0.25};
+  const result = {...defaults,...input};
+  if (key === 'trend') {
+    if (!Number.isInteger(result.fastEmaPeriod) || result.fastEmaPeriod! < 2 || result.fastEmaPeriod! > 50) throw new Error('fastEmaPeriod must be an integer from 2 to 50.');
+    if (!Number.isInteger(result.slowEmaPeriod) || result.slowEmaPeriod! < 3 || result.slowEmaPeriod! > 100 || result.slowEmaPeriod! <= result.fastEmaPeriod!) throw new Error('slowEmaPeriod must be an integer from 3 to 100 and greater than fastEmaPeriod.');
+  }
+  if (key === 'breakout' && (!Number.isInteger(result.breakoutLookback) || result.breakoutLookback! < 5 || result.breakoutLookback! > 100)) throw new Error('breakoutLookback must be an integer from 5 to 100.');
+  if (key === 'mean-reversion' || key === 'rsi') {
+    if (!Number.isInteger(result.rsiPeriod) || result.rsiPeriod! < 2 || result.rsiPeriod! > 50) throw new Error('rsiPeriod must be an integer from 2 to 50.');
+    if (result.rsiOversold! < 10 || result.rsiOversold! > 45 || result.rsiOverbought! < 55 || result.rsiOverbought! > 90 || result.rsiOversold! >= result.rsiOverbought!) throw new Error('RSI thresholds must be oversold 10–45 and overbought 55–90, with oversold below overbought.');
+  }
+  if (['momentum','volatility','scalper'].includes(key)) {
+    if (!Number.isInteger(result.momentumLookback) || result.momentumLookback! < 2 || result.momentumLookback! > 50) throw new Error('momentumLookback must be an integer from 2 to 50.');
+    if (result.momentumThresholdPct! < 0.01 || result.momentumThresholdPct! > 5) throw new Error('momentumThresholdPct must be from 0.01 to 5.');
+  }
+  return result;
+}
+export function evaluateStrategy(strategy: string, prices: number[], parameters: StrategyParameters = {}): StrategySignal {
+  const config = validateStrategyParameters(strategy,parameters);
   const normalized = strategy.toLowerCase();
   const hold = (reason: string, indicatorValue?: number): StrategySignal => ({ action: 'HOLD', strategy, reason, indicatorValue });
-  if (prices.length < 21) return hold('Waiting for at least 21 simulated market ticks.');
+  const lookbackRequired = normalized === 'breakout' ? config.breakoutLookback! + 1
+    : normalized.includes('trend') || normalized.includes('confirmation') ? config.slowEmaPeriod!
+    : normalized.includes('mean reversion') || normalized.includes('rsi') ? config.rsiPeriod! + 1
+    : config.momentumLookback! + 1;
+  if (prices.length < Math.max(lookbackRequired,21)) return hold(`Waiting for at least ${Math.max(lookbackRequired,21)} market ticks.`);
+  if (prices.some(value => !Number.isFinite(value) || value <= 0)) return hold('Market history contains invalid prices.');
   const current = prices[prices.length - 1];
   if (normalized.includes('trend') || normalized.includes('confirmation')) {
-    const fast = calculateEma(prices, 5), slow = calculateEma(prices, 15);
+    const fast = calculateEma(prices, config.fastEmaPeriod!), slow = calculateEma(prices, config.slowEmaPeriod!);
     if (fast === null || slow === null) return hold('EMA history is not ready.');
-    return fast > slow ? { action: 'BUY', strategy, reason: 'Fast EMA is above slow EMA; trend bias is positive.', indicatorValue: fast - slow }
-      : { action: 'SELL', strategy, reason: 'Fast EMA is below slow EMA; trend bias is negative.', indicatorValue: fast - slow };
+    return fast > slow ? { action: 'BUY', strategy, reason: `EMA ${config.fastEmaPeriod}/${config.slowEmaPeriod} trend bias is positive.`, indicatorValue: fast - slow }
+      : { action: 'SELL', strategy, reason: `EMA ${config.fastEmaPeriod}/${config.slowEmaPeriod} trend bias is negative.`, indicatorValue: fast - slow };
   }
   if (normalized.includes('breakout')) {
-    const prior = prices.slice(-21, -1);
+    const prior = prices.slice(-config.breakoutLookback! - 1, -1);
     const high = Math.max(...prior), low = Math.min(...prior);
-    if (current > high) return { action: 'BUY', strategy, reason: 'Price broke above the recent 20-tick range.', indicatorValue: current - high };
-    if (current < low) return { action: 'SELL', strategy, reason: 'Price broke below the recent 20-tick range.', indicatorValue: current - low };
-    return hold('Price remains inside the recent range.');
+    if (current > high) return { action: 'BUY', strategy, reason: `Price broke above the prior ${config.breakoutLookback}-tick range.`, indicatorValue: current - high };
+    if (current < low) return { action: 'SELL', strategy, reason: `Price broke below the prior ${config.breakoutLookback}-tick range.`, indicatorValue: current - low };
+    return hold('Price remains inside the configured breakout range.');
   }
   if (normalized.includes('mean reversion') || normalized.includes('rsi')) {
-    const rsi = calculateRsi(prices, 14);
+    const rsi = calculateRsi(prices, config.rsiPeriod!);
     if (rsi === null) return hold('RSI history is not ready.');
-    const lower = normalized.includes('rsi signals') ? 30 : 35;
-    const upper = normalized.includes('rsi signals') ? 70 : 65;
-    if (rsi <= lower) return { action: 'BUY', strategy, reason: `RSI ${rsi.toFixed(1)} indicates oversold conditions.`, indicatorValue: rsi };
-    if (rsi >= upper) return { action: 'SELL', strategy, reason: `RSI ${rsi.toFixed(1)} indicates overbought conditions.`, indicatorValue: rsi };
-    return hold(`RSI ${rsi.toFixed(1)} is inside the neutral band.`, rsi);
+    if (rsi <= config.rsiOversold!) return { action: 'BUY', strategy, reason: `RSI ${rsi.toFixed(1)} reached oversold threshold ${config.rsiOversold}.`, indicatorValue: rsi };
+    if (rsi >= config.rsiOverbought!) return { action: 'SELL', strategy, reason: `RSI ${rsi.toFixed(1)} reached overbought threshold ${config.rsiOverbought}.`, indicatorValue: rsi };
+    return hold(`RSI ${rsi.toFixed(1)} is inside the configured neutral band.`, rsi);
   }
-  const lookback = normalized.includes('scalp') ? 4 : normalized.includes('volatility') ? 8 : 12;
-  const changePct = ((current - prices[prices.length - 1 - lookback]) / prices[prices.length - 1 - lookback]) * 100;
-  const threshold = normalized.includes('scalp') ? 0.12 : normalized.includes('volatility') ? 0.3 : 0.25;
-  if (changePct >= threshold) return { action: 'BUY', strategy, reason: `Positive ${lookback}-tick momentum ${changePct.toFixed(2)}%.`, indicatorValue: changePct };
-  if (changePct <= -threshold) return { action: 'SELL', strategy, reason: `Negative ${lookback}-tick momentum ${changePct.toFixed(2)}%.`, indicatorValue: changePct };
-  return hold(`Momentum ${changePct.toFixed(2)}% has not reached the signal threshold.`, changePct);
+  const lookback = config.momentumLookback!;
+  const base = prices[prices.length - 1 - lookback];
+  const changePct = ((current - base) / base) * 100;
+  const threshold = config.momentumThresholdPct!;
+  if (changePct >= threshold) return { action: 'BUY', strategy, reason: `Positive ${lookback}-tick momentum ${changePct.toFixed(2)}% exceeds configured threshold ${threshold}%.`, indicatorValue: changePct };
+  if (changePct <= -threshold) return { action: 'SELL', strategy, reason: `Negative ${lookback}-tick momentum ${changePct.toFixed(2)}% exceeds configured threshold ${threshold}%.`, indicatorValue: changePct };
+  return hold(`Momentum ${changePct.toFixed(2)}% has not reached configured threshold ${threshold}%.`, changePct);
 }
 
 export * from './backtest';
