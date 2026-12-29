@@ -12,6 +12,20 @@ export interface RiskContext {
   liveTradingEnabled: false;
   ordersToday: number;
   dailyLossUsd: number;
+  /** Optional limits are supplied by the authoritative account policy snapshot. */
+  marketDataFresh?: boolean;
+  currentSymbolExposureUsd?: number;
+  maxSymbolExposureUsd?: number;
+  currentPortfolioExposureUsd?: number;
+  maxPortfolioExposureUsd?: number;
+  currentAgentExposureUsd?: number;
+  maxAgentExposureUsd?: number;
+  dailyDrawdownPct?: number;
+  maxDailyDrawdownPct?: number;
+  ordersInWindow?: number;
+  maxOrdersInWindow?: number;
+  executionErrorsInWindow?: number;
+  maxExecutionErrorsInWindow?: number;
 }
 export function evaluatePaperOrder(proposal: OrderProposal, context: RiskContext): RiskDecision {
   const reasons: RiskReason[] = [];
