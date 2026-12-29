@@ -74,6 +74,22 @@ export class AgentsRepository {
     });
   }
 
+  async configHistory(accountId: string, agentId: string): Promise<Array<{configVersion:number;strategyParameters:Record<string,number>;riskBudgetUsd:number;changedByUserId?:string;createdAt:string}>> {
+    const result=await this.persistence.transaction(client=>client.query<{
+      config_version:number;strategy_parameters:Record<string,number>;risk_budget_usd:string;
+      changed_by_user_id:string|null;created_at:Date|string;
+    }>(
+      `SELECT config_version,strategy_parameters,risk_budget_usd::text,changed_by_user_id,created_at
+       FROM vto_agent_strategy_versions WHERE account_id=$1 AND agent_id=$2
+       ORDER BY config_version DESC LIMIT 20`,[accountId,agentId],
+    ));
+    return result.rows.map(row=>({
+      configVersion:row.config_version,strategyParameters:row.strategy_parameters??{},
+      riskBudgetUsd:Number(row.risk_budget_usd),...(row.changed_by_user_id?{changedByUserId:row.changed_by_user_id}:{}),
+      createdAt:new Date(row.created_at).toISOString(),
+    }));
+  }
+
   async seedDefault(accountId: string, agents: TradingAgent[]): Promise<void> {
     await this.persistence.transaction(async client => {
       const existing = await client.query('SELECT 1 FROM vto_agents WHERE account_id=$1 LIMIT 1',[accountId]);
