@@ -2,14 +2,13 @@ import 'reflect-metadata';
 import { describe, expect, it } from 'vitest';
 import { ResearchService } from './research.service';
 import { PersistenceService } from '../persistence/persistence.service';
-import { AgentsService } from '../agents/agents.service';
 import { ResearchGenerationProvider, ResearchProviderError } from './research-generation.provider';
 import type { PoolClient } from 'pg';
 
 describe('ResearchService',()=>{
   it('fails closed when durable proposal and audit storage is unavailable',async()=>{
     const persistence={isEnabled:()=>false} as unknown as PersistenceService;
-    const service=new ResearchService(persistence, {} as AgentsService, {} as ResearchGenerationProvider);
+    const service=new ResearchService(persistence, {} as ResearchGenerationProvider);
     await expect(service.list({userId:'u',accountId:'a',email:'e',role:'ADMIN'})).rejects.toThrow(/requires PostgreSQL/);
   });
 
@@ -38,7 +37,7 @@ describe('ResearchService',()=>{
         inputTokens:120,outputTokens:80,estimatedCostUsd:0.0001,
       }),
     } as ResearchGenerationProvider;
-    const service=new ResearchService(persistence,{} as AgentsService,generation);
+    const service=new ResearchService(persistence,generation);
     const result=await service.generate(
       {userId:'researcher-1',accountId:'paper-a',email:'researcher@example.com',role:'RESEARCHER'},
       {researchBrief:'Evaluate a cautious trend strategy with conservative risk controls.',
@@ -84,7 +83,7 @@ describe('ResearchService',()=>{
       transaction:async(work:(client:PoolClient)=>Promise<unknown>)=>work({query} as unknown as PoolClient),
     } as unknown as PersistenceService;
     const generate=async()=>{throw new Error('provider must not be called');};
-    const service=new ResearchService(persistence,{} as AgentsService,{generate} as ResearchGenerationProvider);
+    const service=new ResearchService(persistence,{generate} as ResearchGenerationProvider);
     await expect(service.generate(
       {userId:'researcher-1',accountId:'paper-a',email:'researcher@example.com',role:'RESEARCHER'},
       {researchBrief:'Evaluate a cautious trend strategy with conservative risk controls.',
