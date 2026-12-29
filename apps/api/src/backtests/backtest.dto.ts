@@ -36,6 +36,9 @@ export class BacktestOptionsDto {
 
   @IsOptional() @Type(() => Number) @IsNumber() @Min(21) @Max(20000)
   warmupCandles?: number;
+
+  @IsOptional() @IsObject()
+  strategyParameters?: Record<string,number>;
 }
 
 export class RunBacktestDto {
