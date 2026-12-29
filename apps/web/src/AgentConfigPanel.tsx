@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { vtoApi, type ApiAgent } from './api';
+import { vtoApi, type ApiAgent, type ApiStrategyConfigRevision } from './api';
 
 interface AgentConfigPanelProps {
   agent: ApiAgent;
@@ -14,12 +14,16 @@ export function AgentConfigPanel({agent,online,role,onSaved}:AgentConfigPanelPro
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState<string|null>(null);
   const [notice,setNotice]=useState<string|null>(null);
+  const [history,setHistory]=useState<ApiStrategyConfigRevision[]>([]);
   const canEdit=['OWNER','ADMIN','OPERATOR'].includes(role);
 
   useEffect(()=>{
+    let active=true;
     setParameters(JSON.stringify(agent.strategyParameters??{},null,2));
     setRiskBudget(String(agent.riskBudgetUsd));
     setError(null);setNotice(null);
+    void vtoApi.agentConfigHistory(agent.id).then(rows=>{if(active)setHistory(rows);}).catch(()=>{if(active)setHistory([]);});
+    return()=>{active=false;};
   },[agent.id,agent.strategyConfigVersion,agent.riskBudgetUsd,agent.strategyParameters]);
 
   async function save(){
@@ -45,6 +49,7 @@ export function AgentConfigPanel({agent,online,role,onSaved}:AgentConfigPanelPro
     <label style={{fontSize:11,color:'#a8b8ca'}}>Agent risk budget USD<input type="number" min={1} max={1000} step={1} value={riskBudget} onChange={e=>setRiskBudget(e.target.value)} disabled={!canEdit||!online} style={{width:'100%',boxSizing:'border-box',marginTop:4,padding:8,borderRadius:7,border:'1px solid #40516a',background:'#0b1423',color:'#e5edf7'}}/></label>
     {error&&<p role="alert" style={{margin:0,color:'#fb7185',fontSize:11}}>{error}</p>}
     {notice&&<p role="status" style={{margin:0,color:'#65d6b4',fontSize:11}}>{notice}</p>}
+    {history.length>0&&<div style={{display:'grid',gap:5}}><small style={{color:'#91a5bd'}}>Recent immutable revisions</small>{history.slice(0,5).map(item=><div key={item.configVersion} style={{fontSize:10,color:'#8293a9',display:'flex',justifyContent:'space-between',gap:8}}><span>v{item.configVersion} · budget ${item.riskBudgetUsd.toFixed(2)}</span><span>{new Date(item.createdAt).toLocaleString()}</span></div>)}</div>}
     {canEdit&&<button disabled={!online||busy} onClick={()=>void save()} style={{border:'1px solid #328b77',background:'#1e6b5c',color:'#e5edf7',borderRadius:7,padding:'8px 11px',cursor:'pointer',fontSize:12,opacity:!online||busy?0.55:1}}>{busy?'Saving…':'Save config revision'}</button>}
   </section>;
 }
